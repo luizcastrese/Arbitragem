@@ -28,6 +28,7 @@ import {
   API_BASE,
   EARLY_CLOSE,
   MATTERS,
+  RENTAL_EXIT,
   formatApiDetail,
   invitationDeliveryMessage,
   matterLabel,
@@ -130,6 +131,7 @@ function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
   const [entryPoint, setEntryPoint] = useState('pre_litigation')
   const [creatorRole, setCreatorRole] = useState('claimant')
   const [actingAsCounsel, setActingAsCounsel] = useState(false)
+  const rental = matterId === RENTAL_EXIT
   const matter = MATTERS.find((item) => item.id === matterId)
   return (
     <section className="surface create-surface">
@@ -148,7 +150,7 @@ function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
           <small>Use um título curto que ajude você a encontrá-lo depois.</small>
           <input
             name="title"
-            placeholder="Ex.: Desconto de consignado não reconhecido"
+            placeholder={rental ? 'Ex.: Devolução da caução após a vistoria' : 'Ex.: Desconto de consignado não reconhecido'}
             required
             minLength="3"
           />
@@ -161,7 +163,7 @@ function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
         <label className="field">
           <span>Reclamada</span>
           <small>A outra parte, que responderá ao caso.</small>
-          <input name="respondent" placeholder="Ex.: Banco Exemplo S.A." required minLength="2" />
+          <input name="respondent" placeholder={rental ? 'Ex.: João Santos' : 'Ex.: Banco Exemplo S.A.'} required minLength="2" />
         </label>
         <label className="field">
           <span>Você atua como</span>
@@ -195,6 +197,15 @@ function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
             {MATTERS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         </label>
+        {rental && (
+          <div className="full-row auth-callout" role="note">
+            <strong>Locador e inquilino decidem se aceitam a solução.</strong>
+            <p>O piloto trata de caução em dinheiro, reparos, multa e encargos finais.
+              Não trata de despejo. Participar não obriga ninguém a aceitar a proposta da IA.</p>
+            <p>Separe o contrato, a entrega das chaves, os laudos de entrada e saída com
+              ressalvas, extratos e comprovantes. Inclua descrições em texto das fotos.</p>
+          </div>
+        )}
         {matter?.consumer && (
           <label className="field">
             <span>Quem é o consumidor?</span>
@@ -966,7 +977,7 @@ function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders,
             <select name="role" defaultValue={oppositeRole(myRole)} key={myRole}>
               <option value="claimant">Reclamante</option>
               <option value="respondent">Reclamada</option>
-              <option value="arbitrator">Árbitro</option>
+              {caseData.pathway?.matter_framework_id !== RENTAL_EXIT && <option value="arbitrator">Árbitro</option>}
             </select>
             <button className="button primary" disabled={busy}>Gerar convite</button>
           </form>}
@@ -1252,7 +1263,9 @@ function NextAction({
               <input
                 value={documentPurpose}
                 onChange={(event) => setDocumentPurpose(event.target.value)}
-                placeholder="Ex.: comprovar pagamento, contestar prazo ou explicar o pedido."
+                placeholder={caseData.pathway?.matter_framework_id === RENTAL_EXIT
+                  ? 'Ex.: laudo de entrada, página 3, risco já existente na porta.'
+                  : 'Ex.: comprovar pagamento, contestar prazo ou explicar o pedido.'}
               />
             </label>
           </div>
@@ -1362,6 +1375,7 @@ function ConsentPanel({ caseData, busy, run, request, actorHeaders, roles, terms
   const [taxIds, setTaxIds] = useState({ claimant: '', respondent: '' })
   const [elections, setElections] = useState({ claimant: false, respondent: false })
   const pathway = caseData.pathway
+  const rental = pathway?.matter_framework_id === RENTAL_EXIT
   const consumerParty = pathway?.consumer_relation ? pathway.consumer_party : null
   const entries = [
     {
@@ -1384,7 +1398,9 @@ function ConsentPanel({ caseData, busy, run, request, actorHeaders, roles, terms
         <ShieldCheck size={20} />
         <div>
           <strong>Adesão ao procedimento</strong>
-          <span>Cada parte deve aceitar as mesmas regras antes do procedimento Valinor.</span>
+          <span>{rental
+            ? 'Você está aceitando participar. A decisão de aceitar uma solução vem depois de conhecê-la.'
+            : 'Cada parte deve aceitar as mesmas regras antes do procedimento Valinor.'}</span>
         </div>
       </div>
       <div className="consent-grid">
@@ -1409,7 +1425,7 @@ function ConsentPanel({ caseData, busy, run, request, actorHeaders, roles, terms
                 aria-label={`CPF ou CNPJ de ${entry.name}`}
                 maxLength={20}
               />
-              {pathway && (
+              {pathway && !rental && (
                 <label className="election-choice">
                   <input
                     type="checkbox"
@@ -1444,12 +1460,12 @@ function ConsentPanel({ caseData, busy, run, request, actorHeaders, roles, terms
                       // servidor considerar vigente no momento do clique.
                       terms_version: terms.version,
                       tax_id: taxIds[entry.party],
-                      ...(pathway ? { elects_arbitration: elections[entry.party] } : {})
+                      ...(pathway && !rental ? { elects_arbitration: elections[entry.party] } : {})
                     })
                   })
                 )}
               >
-                Registrar aceite
+                {rental ? 'Aceitar participar' : 'Registrar aceite'}
               </button>
               </span>
             ) : (
@@ -1460,7 +1476,15 @@ function ConsentPanel({ caseData, busy, run, request, actorHeaders, roles, terms
       </div>
       <div className="terms-summary">
         <strong>Ao aceitar, cada parte confirma que compreendeu:</strong>
-        <span>adesão voluntária, antes do processo ou com processo ajuizado; acesso a todo material e oportunidade de resposta; acordo primeiro, só com o aceite das duas partes; sem acordo, decisão da IA com raciocínio e cálculos visíveis, que só é arbitragem se as duas partes a escolherem (em consumo, por escolha do consumidor depois do conflito) e vira sentença arbitral com a assinatura do árbitro pessoa física; sem essa escolha, a decisão não obriga; auditoria e recurso automáticos; na dúvida, o sistema se abstém; ao final, um auto assinado que diz o efeito jurídico do resultado.</span>
+        {rental ? (
+          <span>A participação é voluntária. Cada parte pode apresentar provas e responder à outra.
+            Primeiro, buscamos um acordo. Se ele não ocorrer, a IA pode sugerir uma solução
+            fundamentada ou se abster. Este piloto não oferece arbitragem. A sugestão só se
+            torna acordo se ambos aceitarem expressamente a mesma versão após o prazo de reflexão.
+            O acatamento individual é irrevogável e impede o recurso de quem acatou.</span>
+        ) : (
+          <span>adesão voluntária, antes do processo ou com processo ajuizado; acesso a todo material e oportunidade de resposta; acordo primeiro, só com o aceite das duas partes; sem acordo, decisão da IA com raciocínio e cálculos visíveis, que só é arbitragem se as duas partes a escolherem (em consumo, por escolha do consumidor depois do conflito) e vira sentença arbitral com a assinatura do árbitro pessoa física; sem essa escolha, a decisão não obriga; auditoria e recurso automáticos; na dúvida, o sistema se abstém; ao final, um auto assinado que diz o efeito jurídico do resultado.</span>
+        )}
         {pathway && (
           <span className="pathway-line">
             {pathway.entry_label}

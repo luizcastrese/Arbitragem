@@ -239,3 +239,22 @@ def test_manifest_freezes_the_pathway(client):
     manifest = locked.json()["manifest"]
     assert manifest["pathway"]["entry_point"] == "pre_litigation"
     assert manifest["pathway"]["resolution_track"] == NON_BINDING
+
+
+def test_rental_pilot_allows_participation_but_not_arbitration(client):
+    response = _create(client, matter_framework_id="residential_rental_exit_v1",
+                       title="Caução na saída", claimant="Ana Gomes", respondent="João Dias")
+    response.raise_for_status()
+    case = response.json()
+    cid = case["id"]
+    CASE_CREDENTIALS[cid] = case["access_credentials"]
+    assert _consent(client, cid, "claimant", elects_arbitration=True).status_code == 422
+    refused = client.post(
+        f"/cases/{cid}/invitations",
+        headers=actor_headers(cid, "claimant"),
+        json={"email": "arbitro@example.org", "role": "arbitrator"},
+    )
+    assert refused.status_code == 422
+    for party in ("claimant", "respondent"):
+        assert _consent(client, cid, party).status_code == 200
+    assert client.get(f"/cases/{cid}").json()["pathway"]["resolution_track"] == NON_BINDING

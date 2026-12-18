@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import secrets
 from datetime import datetime
 
@@ -47,7 +48,9 @@ from app.db.repository import (
 )
 from app.db.session import get_db
 from app.domain.frameworks import MATTER, framework_kind, get_framework
-from app.domain.pathway import ARBITRATION_TERMS_SINCE, PathwayError, build_pathway
+from app.domain.pathway import (
+    ARBITRATION_TERMS_SINCE, PathwayError, build_pathway, non_binding_only,
+)
 from app.schemas import (
     AcceptInvitationRequest,
     ConsentRequest,
@@ -166,6 +169,8 @@ def invite_participant(
 ):
     case = _case_or_404(db, case_id)
     _require_procedure_party(db, case, x_actor_token)
+    if payload.role == "arbitrator" and non_binding_only(json.loads(case.pathway_json or "{}")):
+        raise HTTPException(status_code=422, detail="O piloto de locação não admite árbitro.")
     actor = get_user_by_token(db, x_actor_token)
     try:
         token, invitation = create_invitation(
@@ -380,6 +385,8 @@ def set_case_consent(
             ),
         ) from exc
     if payload.elects_arbitration:
+        if non_binding_only(json.loads(case.pathway_json or "{}")):
+            raise HTTPException(status_code=422, detail="O piloto de locação não admite arbitragem.")
         if not payload.accepted:
             raise HTTPException(
                 status_code=422,

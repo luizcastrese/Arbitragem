@@ -7,6 +7,7 @@ from app.core.llm import call_openai_structured
 from app.core.prompt_registry import register_prompt
 from app.documents.embeddings import retrieve_by_embedding
 from app.documents.retrieval import retrieve_relevant_chunks
+from app.domain.rental import rental_queries
 
 
 ORGANIZATION_QUERIES = [
@@ -94,9 +95,10 @@ def organize_case(
     chunks: List[Dict],
     manifest: Optional[Dict] = None,
 ) -> Dict:
+    queries = rental_queries(manifest).values() or ORGANIZATION_QUERIES
     retrieved_context = {
         query: _safe_retrieve(query=query, chunks=chunks, limit=3)
-        for query in ORGANIZATION_QUERIES
+        for query in queries
     }
     payload = {
         "documents": [

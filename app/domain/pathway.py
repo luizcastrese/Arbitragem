@@ -19,8 +19,7 @@ Sem acordo, o caso segue uma de duas trilhas:
 - ``non_binding``: falta a escolha de alguma parte. A IA decide do mesmo
   jeito, com o raciocínio e os cálculos visíveis, mas a decisão não obriga.
 
-O núcleo é genérico: nada aqui conhece a matéria além da marca
-``consumer_relation`` do framework. Este módulo não decide o mérito; só
+A via considera as salvaguardas de consumo e o piloto sem arbitragem. Este módulo não decide o mérito; só
 descreve a via, valida a escolha e diz o que o documento final pode fazer.
 """
 
@@ -31,6 +30,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from app.domain.arbitration import arbitrator_designated, public_arbitrator
+from app.domain.frameworks import RENTAL_EXIT
 
 PRE_LITIGATION = "pre_litigation"
 PENDING_LAWSUIT = "pending_lawsuit"
@@ -153,6 +153,10 @@ def build_pathway(
     }
 
 
+def non_binding_only(pathway: Optional[Dict[str, Any]]) -> bool:
+    return (pathway or {}).get("matter_framework_id") == RENTAL_EXIT
+
+
 def record_election(
     pathway: Dict[str, Any],
     *,
@@ -168,6 +172,8 @@ def record_election(
     """
     if party not in PARTIES:
         raise PathwayError("Parte desconhecida.")
+    if elected and non_binding_only(pathway):
+        raise PathwayError("O piloto de locação não admite arbitragem.")
     if elected and (terms_version or "") < ARBITRATION_TERMS_SINCE:
         raise PathwayError(
             "A escolha pela arbitragem exige aceite dos termos vigentes, que "
@@ -201,6 +207,8 @@ def clear_election(pathway: Dict[str, Any], party: str) -> Dict[str, Any]:
 def resolution_track(pathway: Optional[Dict[str, Any]]) -> str:
     """Arbitragem só quando as duas partes escolheram, e de forma válida."""
     pathway = pathway or {}
+    if non_binding_only(pathway):
+        return NON_BINDING
     elections = pathway.get("arbitration_elections") or {}
     if not all((elections.get(party) or {}).get("elected") for party in PARTIES):
         return NON_BINDING

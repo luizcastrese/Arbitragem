@@ -124,6 +124,10 @@ class Framework:
             "case_value_limit_minor_units": self.case_value_limit_minor_units,
             "case_value_currency": self.case_value_currency,
         }
+        if self.id == RENTAL_EXIT:
+            # O julgador recebe o manifesto. Incluir a íntegra só na nova matéria.
+            data["rules"] = [rule.as_dict() for rule in self.rules]
+            data["in_scope"] = list(self.in_scope)
         if self.approach is not None:
             data["approach"] = dict(self.approach)
         if self.consumer_relation:
@@ -553,6 +557,85 @@ def _consumer_banking() -> Framework:
     )
 
 
+RENTAL_EXIT = "residential_rental_exit_v1"
+
+
+def _rental_exit() -> Framework:
+    """Piloto documental entre locador e locatário. Sem liquidação automática."""
+    def rule(key, title, description, findings, calculation):
+        return FrameworkRule(
+            id=f"{RENTAL_EXIT}:{key}",
+            version="1.0.0",
+            title=title,
+            description=description,
+            required_findings=findings,
+            allowed_outcomes=("claimant", "respondent", "partial", "inconclusive"),
+            calculation_policy=calculation,
+            abstention_conditions=("insufficient_evidence", "technical_expertise_required"),
+        )
+
+    return Framework(
+        id=RENTAL_EXIT,
+        version="1.0.0",
+        name="Encerramento de locação residencial",
+        description="Acerto documental entre locador e locatário após a saída do imóvel.",
+        in_scope=("vistoria e reparos", "caução em dinheiro", "multa por saída antecipada",
+                  "aluguel e encargos finais"),
+        exclusions=(
+            "despejo, posse, cobrança coercitiva ou tutela urgente",
+            "locação comercial, por temporada ou litígio com imobiliária ou garantidora",
+            "sinistro de seguro, fiança, dano moral ou questão que exija perícia",
+        ),
+        principles=(
+            "Solução voluntária. A proposta da IA não autoriza retenção, débito ou "
+            "pagamento automático. Só há acordo com aceites expressos de ambas as partes.",
+            "Identificar locador e locatário pelo contrato, sem presumir quem abriu o caso. "
+            "Verificar entrega das chaves e ouvir as duas versões.",
+            "Comparar por item os laudos de entrada e saída e as contestações. Separar "
+            "desgaste normal e defeito anterior de dano imputável. Orçamento não prova autoria.",
+            "Conferir caução em dinheiro, rendimentos e devoluções. Discriminar multa "
+            "proporcional, eventuais dispensas e encargos por período, sem duplicidade.",
+            "Citar documentos e fórmula de cada valor em centavos. Não inferir imagens "
+            "ausentes do texto. Abster-se se faltar prova essencial ou for necessária perícia.",
+        ),
+        rules=(
+            rule(
+                "condition", "Vistorias e reparos",
+                "Comparar o mesmo item antes e depois, incluindo ressalvas. Excluir "
+                "desgaste normal e dano preexistente (Lei 8.245/91, art. 23, III e V). "
+                "Não atribuir responsabilidade apenas com laudo unilateral contestado.",
+                ("initial_condition", "final_condition", "damage_attribution"),
+                "Somar apenas reparos comprovados e atribuíveis, sem melhorias ou duplicatas.",
+            ),
+            rule(
+                "deposit", "Caução em dinheiro",
+                "Conferir depósito, limite de três aluguéis e vantagens da poupança "
+                "(art. 38, § 2º). Não inventar índices nem presumir rendimento zero.",
+                ("deposit_paid", "savings_income", "prior_refunds"),
+                "Depósito + rendimentos demonstrados − devoluções − débitos comprovados "
+                "ainda não abatidos. Sem base suficiente, não fechar o saldo.",
+            ),
+            rule(
+                "penalty", "Saída antes do prazo",
+                "Verificar prazo determinado, cláusula, data de devolução e dispensas. "
+                "Considerar transferência pelo empregador para outra localidade com aviso "
+                "escrito de pelo menos 30 dias (art. 4º, parágrafo único).",
+                ("lease_term", "return_date", "penalty_clause", "exemptions"),
+                "Se aplicável, multa integral pactuada × prazo restante / prazo total "
+                "na mesma unidade. Não arbitrar multa sem cláusula.",
+            ),
+            rule(
+                "charges", "Acerto de aluguel e encargos",
+                "Identificar competência, responsável e comprovantes. Separar despesas "
+                "ordinárias de extraordinárias e conferir cláusula de IPTU (arts. 22 e 23).",
+                ("billing_period", "charge_allocation", "payments"),
+                "Apurar por rubrica e período documentado, deduzir pagamentos e explicitar "
+                "a base de qualquer rateio. Não presumir mês de 30 dias.",
+            ),
+        ),
+    )
+
+
 APPROACH = "approach"
 MATTER = "matter"
 
@@ -574,6 +657,7 @@ def register_framework(framework: Framework, kind: str = MATTER) -> Framework:
 register_framework(_commercial_balanced(), kind=APPROACH)
 register_framework(_digital_services_b2b(), kind=MATTER)
 register_framework(_consumer_banking(), kind=MATTER)
+register_framework(_rental_exit(), kind=MATTER)
 
 # Primeiro setor da Valinor. Os demais entram como outra matéria.
 DEFAULT_FRAMEWORK_ID = "consumer_banking_v1"

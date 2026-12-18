@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
@@ -31,7 +33,7 @@ from app.domain.arbitration import (
     decision_is_final,
 )
 from app.domain.concurrency import TERMINAL_STATUSES as CONCURRENCY_TERMINAL_STATUSES
-from app.domain.pathway import ARBITRATION, resolution_track
+from app.domain.pathway import ARBITRATION, non_binding_only, resolution_track
 from app.reports.decision_record import outcome_kind
 from app.schemas import (
     ArbitralAwardRequest,
@@ -60,6 +62,8 @@ def _assert_arbitrator_designation_open(case) -> None:
             status_code=409,
             detail="Este caso foi aberto antes da via arbitral e não tem árbitro",
         )
+    if non_binding_only(json.loads(case.pathway_json)):
+        raise HTTPException(status_code=422, detail="O piloto de locação não admite árbitro.")
     if case.manifest_locked:
         raise HTTPException(
             status_code=409,

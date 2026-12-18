@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.agents.conciliator import assess_conciliation
 from app.agents.organizer import organize_case as organizer_organize_case
 from app.api import context as ctx
+from app.domain.rental import rental_queries
 from app.api.background import (
     _claim_is_stale,
     _issue_decision_record_safely,
@@ -71,6 +72,15 @@ from app.schemas import (
 )
 
 router = APIRouter()
+
+
+def _decision_evidence(case_data: dict) -> dict:
+    queries = rental_queries(case_data.get("locked_manifest")) or {
+        "delivery": "obrigações de entrega e cumprimento parcial",
+        "payment": "condições de pagamento e proporcionalidade",
+        "deadline": "cumprimento de prazo e atraso",
+    }
+    return {key: _retrieve(case_data, query) for key, query in queries.items()}
 
 
 def _consumer_name(case_data: dict) -> str:
@@ -179,6 +189,8 @@ def assess_case_conciliation(
             ),
         },
     }
+    for key, query in rental_queries(case_data.get("locked_manifest")).items():
+        context["retrieved_evidence"][key] = _retrieve(case_data, query)
     round_number = len(rounds) + 1
 
     def work(job_db: Session):
@@ -540,20 +552,7 @@ def decide_case(
             "conciliation_rounds": job_data["conciliation_rounds"],
             "organized_case": job_data["organized"],
             "calculation": memory_for_model(job_data.get("calculation")),
-            "retrieved_evidence": {
-                "delivery": _retrieve(
-                    job_data,
-                    "obrigações de entrega e cumprimento parcial",
-                ),
-                "payment": _retrieve(
-                    job_data,
-                    "condições de pagamento e proporcionalidade",
-                ),
-                "deadline": _retrieve(
-                    job_data,
-                    "cumprimento de prazo e atraso",
-                ),
-            },
+            "retrieved_evidence": _decision_evidence(job_data),
         }
         decision, verification, conclusion = generate_and_verify_decision(
             job_db,
@@ -684,17 +683,7 @@ def review_case(
                     "manifest": job_data["locked_manifest"],
                     "conciliation_rounds": job_data["conciliation_rounds"],
                     "organized_case": job_data["organized"],
-                    "retrieved_evidence": {
-                        "delivery": _retrieve(
-                            job_data, "obrigações de entrega e cumprimento parcial"
-                        ),
-                        "payment": _retrieve(
-                            job_data, "condições de pagamento e proporcionalidade"
-                        ),
-                        "deadline": _retrieve(
-                            job_data, "cumprimento de prazo e atraso"
-                        ),
-                    },
+                    "retrieved_evidence": _decision_evidence(job_data),
                     "reconstruction": True,
                 }
                 decision, verification, _conclusion, review = reconstruct_once(

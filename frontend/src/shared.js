@@ -121,8 +121,10 @@ export const statusLabels = {
 
 // Matérias que o painel oferece na abertura do caso. O núcleo é genérico:
 // um setor novo entra como outro framework de matéria no backend.
+export const RENTAL_EXIT = 'residential_rental_exit_v1'
 export const MATTERS = [
   { id: 'consumer_banking_v1', label: 'Disputa bancária (consumidor × banco)', consumer: true },
+  { id: RENTAL_EXIT, label: 'Locação residencial · acerto de saída (piloto)', consumer: false },
   { id: 'digital_services_b2b_v1', label: 'Serviços digitais entre empresas', consumer: false }
 ]
 
