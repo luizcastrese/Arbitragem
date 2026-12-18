@@ -197,6 +197,7 @@ def build_process_manifest(
     if framework.get("id") == RENTAL_EXIT:
         from app.agents.rental import extract
 
+        manifest["allowed_agents"] = list(dict.fromkeys([*allowed_agents, "extractor"]))
         manifest["rental_memory"] = extract(manifest, case)
     manifest["manifest_hash"] = canonical_hash(manifest)
 

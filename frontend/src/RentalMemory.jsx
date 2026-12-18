@@ -58,6 +58,8 @@ export default function RentalMemory({ memory }) {
       <span className="section-label">{memory.scenarios.length > 1 && 'Cenário condicional ' + (index + 1)}</span>
       <h3>{s.summary}</h3>
       <p>{s.premise}</p>
+      <p>Créditos brutos {brl(s.gross_credits)} − devoluções e abatimentos {brl(s.refunds)}<br />
+        Débitos brutos {brl(s.gross_debits)} − pagamentos {brl(s.payments)}</p>
       <p>Créditos comprovados <strong>{brl(s.credits)}</strong> · Débitos comprovados <strong>{brl(s.debits)}</strong>
         {s.offset != null && <> · Compensação proposta {brl(s.offset)}</>}</p>
       {s.agreement && <Source source={s.agreement} />}

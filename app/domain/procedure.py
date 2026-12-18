@@ -154,7 +154,7 @@ def generate_and_verify_decision(
             "instruction": "Use remedy_calculation nulo. Copie literalmente o dispositivo em decision "
                            "se concordar com a memória. Se houver divergência ou faltar saldo, "
                            "use inconclusive e decision igual a 'Sem proposta financeira.'. "
-                           "Fundamente nas regras e achados, sem propor outros valores.",
+                           "Fundamente sem cifras nas regras, limitações e achados. Cite os IDs das linhas.",
             "dispositivo": operative(memory),
         }
     decision = judge_decide_case(decision_input, agent=agent)

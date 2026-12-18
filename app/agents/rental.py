@@ -33,16 +33,21 @@ Use indeterminado se faltar prova. Contestações não resolvidas impedem fecham
 
 
 def extract(manifest, case):
-    pool = evidence(manifest, case["chunks"])
-    payload = dict(rules=manifest["framework"]["rules"], chunks=pool,
+    pool = evidence(manifest, case.get("chunks", []))
+    payload = dict(rules=manifest["framework"].get("rules", []), chunks=pool,
                    claimant=case.get("claimant"), respondent=case.get("respondent"),
-                   responses={d["id"]: d.get("response_text") for d in case["documents"]
+                   responses={d["id"]: d.get("response_text") for d in case.get("documents", [])
                               if d.get("admitted")})
     execution = {"prompt": sha256_text(PROMPT), "schema": canonical_hash(Reading.model_json_schema()),
                  "input": canonical_hash(payload)}
     try:
-        if not pool or sum(len(c["text"]) for c in pool.values()) > 100000:
-            raise ValueError("volume")
+        admitted = {d["id"] for d in manifest["documents"] if d.get("admitted")}
+        if not pool or admitted != {c["document_id"] for c in pool.values()}:
+            raise ValueError("Documento admitido sem trecho verificável")
+        if any(c["document_id"] in admitted and c["id"] not in pool for c in manifest["chunks"]):
+            raise ValueError("Trecho ausente ou adulterado")
+        if sum(len(c["text"]) for c in pool.values()) > 100000:
+            raise ValueError("Leitura acima do limite de 100 mil caracteres")
         result = generate_structured(task="extractor", system_prompt=PROMPT,
                                      user_payload=payload, response_model=Reading,
                                      execution_policy=execution_policy_for("extractor", model_policy=manifest))

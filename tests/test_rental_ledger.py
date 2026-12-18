@@ -6,7 +6,7 @@ from app.domain.rental_ledger import Scenario, calculate, evidence
 TEXT = ("01/01/2024 01/02/2024 01/03/2024 01/01/2025 15/02/2024 16/02/2024 "
         "01/02/2023 02/02/2023 02/02/2024 02/01/2024 01/04/2024 02/04/2024 "
         "3.000,00 1.000,00 50,00 100,00 10,00 0,00 0,01 0,02 2% 1% 10% "
-        "As partes acordam a compensação dos créditos vencidos.")
+        "Rendimentos de poupança. Depreciação contratual de 10%. As partes acordam a compensação dos créditos vencidos.")
 REF = dict(chunk="c", quote=TEXT)
 CHUNKS = [dict(id="c", document_id="d", text=TEXT, sha256=sha256_text(TEXT))]
 MANIFEST = dict(documents=[dict(id="d", admitted=True, sha256=sha256_text(TEXT))], chunks=CHUNKS)
@@ -123,3 +123,36 @@ def test_signed_flow(monkeypatch):
     memory["scenarios"][0]["net"] = 42
     assert not check().valid
     assert not verify_signature(m)
+
+
+def test_rounding_and_proof_guards():
+    assert run(item("crédito", 1, due="2024-01-01", through="2024-01-02",
+                    daily_bps=1000))["net"] == 1
+    pool = {"c": POOL["c"] | {"text": TEXT + " depreciação 50%"}}
+    half = repair | dict(amount=1, depreciation_bps=5000,
+                         sources=[REF | dict(quote=pool["c"]["text"])])
+    assert calculate(scenario(half), pool)["net"] == -1
+    assert run(repair | dict(status="estimado"))["net"] is None
+    assert run(deposit | dict(keys="2023-02-01"))["net"] is None
+    assert run(rent | dict(convention="30"))["net"] is None
+    assert run(rent | dict(convention="integral"))["net"] is None
+    assert run(repair | dict(sources=[REF, dict(chunk="missing", quote="10")]))["pending"]
+    with pytest.raises(ValueError):
+        run(rent | dict(start=0))
+    for day in range(1, 29):
+        end = f"{day+1:02}/02/2024"
+        quote = TEXT + " " + end
+        span = rent | dict(end=f"2024-02-{day+1:02}", keys="2024-03-01",
+                           sources=[REF | dict(quote=quote)])
+        r = calculate(scenario(span), {"c": POOL["c"] | {"text": quote}})
+        assert r["net"] == r["payments"] - r["gross_debits"]
+        assert abs(29*r["gross_debits"]-day*100000) <= 14
+
+
+def test_document_duplicate_and_alternatives():
+    from app.domain.rental_ledger import operative
+    pool = POOL | {"copy": POOL["c"] | dict(id="copy", document_id="dup")}
+    dup = repair | dict(id="copy", sources=[REF | dict(chunk="copy")])
+    assert calculate(scenario(repair, dup), pool)["net"] is None
+    assert operative({"scenarios": [run(deposit), run(repair)]}) is None
+    assert run(deposit)["sha256"] != run(deposit | dict(income=0))["sha256"]

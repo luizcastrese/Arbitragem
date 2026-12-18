@@ -5,7 +5,7 @@ from datetime import date
 from fractions import Fraction
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.canonical import canonical_hash
 from app.core.hashing import sha256_text
@@ -26,14 +26,25 @@ class Reference(Model):
     quote: Text
 
 
-class Payment(Model):
+class Dated(Model):
+    @field_validator("start", "end", "day", "keys", "due", "through", mode="before", check_fields=False)
+    @classmethod
+    def calendar_only(cls, value):
+        if value is not None and type(value) is not date and (
+            not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)
+        ):
+            raise ValueError("Use datas civis AAAA-MM-DD")
+        return value
+
+
+class Payment(Dated):
     id: Text
     day: date
     amount: Money
     source: Reference
 
 
-class Item(Model):
+class Item(Dated):
     id: Text
     kind: Literal["caução", "multa", "aluguel", "ordinário", "extraordinário",
                   "IPTU", "água", "energia", "gás", "outro", "reparo", "crédito"]
@@ -94,6 +105,17 @@ def cite(ref, pool):
 
 
 def check_values(obj, text):
+    if isinstance(obj, Item):
+        if obj.index:
+            require(obj.index.casefold() in text.casefold(), "Comprovar índice contratual")
+        if obj.convention == "30":
+            require(re.search(r"\b30\s+dias\b", text, re.I), "Comprovar divisor de 30 dias")
+        if obj.kind == "IPTU" and obj.allocation == "locatário":
+            require("iptu" in text.casefold(), "Comprovar cláusula de IPTU")
+        if obj.depreciation_bps is not None:
+            require("deprecia" in text.casefold(), "Comprovar depreciação técnica ou contratual")
+        if obj.income is not None:
+            require(re.search("rendiment|poupança", text, re.I), "Comprovar rendimentos")
     for key, value in vars(obj).items():
         if isinstance(value, date):
             require(value.isoformat() in text or value.strftime("%d/%m/%Y") in text,
@@ -190,13 +212,15 @@ def calculate(scenario, pool):
     if not scenario.tenant or not scenario.items:
         pending.add("Identificar locatário e lançamentos")
     lines, seen, periods, keys = [], set(), {}, set()
-    credit = debit = 0
-    for i in sorted(scenario.items, key=lambda x: x.id):
+    credit = debit = refunds = payments = 0
+    rules = {"caução": "deposit", "multa": "penalty", "reparo": "condition"}
+    for i in sorted(scenario.items, key=lambda x: (x.id, canonical_hash(x.model_dump(mode="json")))):
         data = i.model_dump(mode="json", exclude_none=True)
         data["payments"].sort(key=lambda p: p["id"])
         data["sources"].sort(key=canonical_hash)
         positive = i.kind in ("caução", "crédito")
         line = dict(id=i.id, label=i.kind, inputs=data, sources=[], status=i.status,
+                    rule="residential_rental_exit_v1:" + rules.get(i.kind, "charges"),
                     side="crédito" if positive else "débito", unit="centavos BRL",
                     version=VERSION, rounding=ROUND, formula="", result=None)
         lines.append(line)
@@ -205,6 +229,8 @@ def calculate(scenario, pool):
             refs = [cite(Reference(**r), pool) for r in data["sources"]]
             line["sources"] = refs
             check_values(i, "\n".join(r["quote"] for r in refs))
+            require(len({r["document_sha256"] for r in refs}) ==
+                    len({r["document_id"] for r in refs}), "Documentos duplicados")
             ids = [("id", i.id)]
             if i.kind in ("multa", "caução"):
                 ids.append(("único", i.kind))
@@ -219,6 +245,16 @@ def calculate(scenario, pool):
             seen.update(ids)
             if i.keys:
                 keys.add(i.keys)
+            if i.kind in ("crédito", "reparo", "caução") and i.end:
+                days(i.start, i.end)
+            if i.kind == "caução" and i.keys:
+                require(i.start and i.keys >= i.start, "Chaves anteriores ao depósito")
+            if i.kind == "aluguel" and i.convention == "integral":
+                days(i.start, i.end)
+                require(i.start.day == 1 and (i.end-i.start).days ==
+                        monthrange(i.start.year, i.start.month)[1], "Comprovar rateio do aluguel")
+            if i.kind in ("crédito", "caução", "multa", "reparo"):
+                require(i.convention is None, "Convenção incompatível")
             require(i.kind == "caução" or (i.income is None and i.rent is None), "Dados de caução incompatíveis")
             require(i.kind == "reparo" or i.depreciation_bps is None, "Depreciação incompatível")
             base, formula, details = principal(i)
@@ -231,10 +267,13 @@ def calculate(scenario, pool):
             line.update(result=rounded, display=format_brl(rounded), details=details,
                         formula=formula+" − pagamentos/devoluções"+extra)
             require(i.status == "comprovado", "Resolver situação probatória")
+            paid = sum(p.amount for p in i.payments)
             if positive:
                 credit += rounded
+                refunds += paid
             else:
                 debit += rounded
+                payments += paid
         except ValueError as exc:
             line["issue"] = str(exc)
             pending.add(f"{i.id} — {exc}")
@@ -244,7 +283,10 @@ def calculate(scenario, pool):
     if credit and debit:
         try:
             require(scenario.offset_agreement, "Comprovar acordo de compensação e exigibilidade")
-            agreement = cite(scenario.offset_agreement, pool)
+            source = cite(scenario.offset_agreement, pool)
+            require(re.search(r"compensa|abatimento", source["quote"], re.I),
+                    "Identificar cláusula de compensação")
+            agreement = source
         except ValueError as exc:
             pending.add(str(exc))
     net = None if pending else credit-debit
@@ -252,6 +294,8 @@ def calculate(scenario, pool):
     debtor = ("locador" if net > 0 else "locatário") if net else None
     result = dict(version=VERSION, tenant=scenario.tenant, premise=scenario.premise,
                   lines=lines, credits=credit, debits=debit, pending=sorted(pending),
+                  gross_credits=credit+refunds, gross_debits=debit+payments,
+                  refunds=refunds, payments=payments,
                   agreement=agreement, offset=None if pending else min(credit, debit),
                   net=net, creditor=creditor, debtor=debtor,
                   summary="Saldo em aberto" if pending else
@@ -268,12 +312,24 @@ def operative(memory):
 
 def verify_rental(raw, manifest, chunks, admitted):
     memory = manifest["rental_memory"]
+    if "manifest_hash" in manifest:
+        unsigned = {k: v for k, v in manifest.items()
+                    if k not in ("manifest_hash", "platform_signature", "signature_algorithm")}
+        require(manifest["manifest_hash"] == canonical_hash(unsigned), "Manifesto alterado")
     pool = {k: v for k, v in evidence(manifest, chunks).items() if v["document_id"] in admitted}
     rebuilt = [calculate(Scenario.model_validate(s), pool) for s in memory["parameters"]["scenarios"]]
     require(canonical_hash(rebuilt) == canonical_hash(memory["scenarios"]), "Memória não reproduzível")
     require(raw.get("rental_memory") == memory, "Memória divergente ou ausente")
     require(raw.get("remedy_calculation") is None and not raw.get("calculation"),
             "Valor financeiro externo à memória")
+    statements = list(raw.get("limitations") or [])
+    for finding in raw.get("material_findings") or []:
+        statements.extend([finding.get("proposition"), finding.get("reasoning")])
+    for rule in raw.get("rule_applications") or []:
+        statements.extend([rule.get("application_reasoning"), rule.get("conclusion")])
+    for statement in statements:
+        require(not re.search(r"R\s*\$|\bBRL\b|\breais\b|\bcentavos?\b|\d+,\d{2}\b",
+                              statement or "", re.I), "Valor narrativo fora da memória")
     if raw.get("outcome") == "inconclusive":
         require(raw.get("decision") == "Sem proposta financeira.", "Texto financeiro não autorizado")
     else:
