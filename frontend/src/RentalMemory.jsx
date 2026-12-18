@@ -43,7 +43,7 @@ function Entry({ line }) {
   </details>
 }
 
-export default function RentalMemory({ memory }) {
+export default function RentalMemory({ memory, parties }) {
   if (!memory) return null
   return <section className="calc-card-ui" style={{ overflowWrap: 'anywhere' }}>
     <div className="calc-ui-heading">
@@ -57,6 +57,8 @@ export default function RentalMemory({ memory }) {
     {memory.scenarios.map((s, index) => <article key={index}>
       <span className="section-label">{memory.scenarios.length > 1 && 'Cenário condicional ' + (index + 1)}</span>
       <h3>{s.summary}</h3>
+      {s.tenant && <p>Locatário · {parties[s.tenant]}<br />
+        Locador · {parties[s.tenant === 'claimant' ? 'respondent' : 'claimant']}</p>}
       <p>{s.premise}</p>
       <p>Créditos brutos {brl(s.gross_credits)} − devoluções e abatimentos {brl(s.refunds)}<br />
         Débitos brutos {brl(s.gross_debits)} − pagamentos {brl(s.payments)}</p>
