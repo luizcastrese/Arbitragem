@@ -1,7 +1,7 @@
-"""Liquidação em centavos. Intervalos [início, fim), taxas em pontos-base."""
+"""Liquidação em centavos. Períodos do primeiro ao último dia, inclusive, taxas em pontos-base."""
 import re
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 from fractions import Fraction
 from typing import Annotated, Literal
 
@@ -11,7 +11,15 @@ from app.core.canonical import canonical_hash
 from app.core.hashing import sha256_text
 from app.domain.calculation import format_brl
 
-VERSION = "locacao-1"
+VERSION = "locacao-2"
+# Encargos por competência: início e fim derivam do mês e das chaves, não do texto.
+DERIVED = {"aluguel", "ordinário", "extraordinário", "IPTU", "água", "energia", "gás", "outro"}
+PERIODS = {"dia": 1, "mês": 30, "ano": 365}
+UNITS = {
+    "dia": r"(?:ao|por)\s+dia|a\.\s?d\.|diári[oa]s?",
+    "mês": r"(?:ao|por)\s+m[êe]s|a\.\s?m\.|mensa(?:l|is)",
+    "ano": r"(?:ao|por)\s+ano|a\.\s?a\.|anua(?:l|is)",
+}
 ROUND = "meio para cima, uma vez por obrigação"
 Money = Annotated[int, Field(strict=True, ge=0, le=10**12)]
 Text = Annotated[str, Field(min_length=1, max_length=1500)]
@@ -61,10 +69,12 @@ class Item(Dated):
     allocation: Literal["locatário", "locador", "dispensa", "desgaste", "preexistente", "melhoria"] | None = None
     convention: Literal["calendário", "30", "integral"] | None = None
     depreciation_bps: Money | None = None
+    months: Annotated[int, Field(strict=True, ge=1, le=600)] | None = None
     payments: list[Payment] = []
     due: date | None = None
     through: date | None = None
-    daily_bps: Money | None = None
+    interest_bps: Money | None = None
+    interest_period: Literal["dia", "mês", "ano"] | None = None
     fine_bps: Money | None = None
     adjustment_bps: Money | None = None
     index: Text | None = None
@@ -104,8 +114,27 @@ def cite(ref, pool):
     return {**{k: v for k, v in chunk.items() if k != "text"}, "quote": ref.quote}
 
 
+def percent(value):
+    token = f"{value//100},{value%100:02}".rstrip("0").rstrip(",")
+    return re.escape(token) + (r"(?:,0+)?" if "," not in token else "0*") + r"\s*%"
+
+
 def check_values(obj, text):
+    skip = {"months", "interest_bps"}
     if isinstance(obj, Item):
+        if obj.kind in DERIVED:
+            skip |= {"start", "end"}
+        if obj.due and not (obj.due.isoformat() in text or obj.due.strftime("%d/%m/%Y") in text):
+            require(re.search(rf"\bdia\s+0?{obj.due.day}(?!\d)", text, re.I), "Comprovar vencimento")
+            skip.add("due")
+        if obj.months is not None:
+            require(re.search(rf"(?<![\d.,]){obj.months}\s*(?:\([^)]{{0,40}}\)\s*)?m[êe]s(?:es)?\b",
+                              text, re.I), "Comprovar prazo em meses")
+        if obj.interest_bps is not None:
+            require(obj.interest_period, "Comprovar período da taxa de juros")
+            require(re.search(r"(?<![\d.,-])" + percent(obj.interest_bps) +
+                              r"\s*(?:\([^)]{0,80}\)\s*)?(?:" + UNITS[obj.interest_period] + ")",
+                              text, re.I), "Comprovar taxa de juros e período em trecho literal")
         if obj.index:
             require(obj.index.casefold() in text.casefold(), "Comprovar índice contratual")
         if obj.convention == "30":
@@ -117,6 +146,8 @@ def check_values(obj, text):
         if obj.income is not None:
             require(re.search("rendiment|poupança", text, re.I), "Comprovar rendimentos")
     for key, value in vars(obj).items():
+        if key in skip:
+            continue
         if isinstance(value, date):
             require(value.isoformat() in text or value.strftime("%d/%m/%Y") in text,
                     f"Comprovar data de {key}")
@@ -124,8 +155,7 @@ def check_values(obj, text):
             continue
         plain = f"{value//100},{value%100:02}"
         if key.endswith("_bps"):
-            token = plain.rstrip("0").rstrip(",")
-            pattern = re.escape(token) + (r"(?:,0+)?" if "," not in token else "0*") + r"\s*%"
+            pattern = percent(value)
         else:
             pattern = "(?:" + re.escape(plain) + "|" + re.escape(format_brl(value)[3:]) + r")(?!\s*%)"
         require(re.search(r"(?<![\d.,-])" + pattern + r"(?!\d)", text),
@@ -137,6 +167,17 @@ def days(a, b):
     return (b-a).days
 
 
+def stop(i):
+    """Dia seguinte ao último dia informado: a conta usa o intervalo [início, stop)."""
+    return i.end + timedelta(days=1) if i.end else None
+
+
+def add_months(day, months):
+    year, month = divmod(day.month - 1 + months, 12)
+    year += day.year
+    return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
+
+
 def principal(i):
     require(i.amount is not None, "Comprovar valor original")
     a = i.amount
@@ -145,14 +186,18 @@ def principal(i):
         require(a <= 3*i.rent, "Caução acima de três aluguéis. Revisar excedente")
         return a+i.income, "depósito + rendimentos", {"limite": 3*i.rent}
     if i.kind == "multa":
-        total = days(i.start, i.end)
+        require(i.start and (i.end is None) != (i.months is None),
+                "Informar início e o último dia ou o prazo em meses")
+        end = stop(i) if i.end else add_months(i.start, i.months)
+        total = days(i.start, end)
         require(i.keys and i.keys >= i.start, "Conferir devolução das chaves")
         require(i.allocation in ("dispensa", "locatário"), "Verificar dispensa")
-        left = max(0, (i.end-i.keys).days)
+        left = max(0, (end-i.keys).days)
         waived = i.allocation == "dispensa"
         return (0 if waived else Fraction(a*left, total),
                 "dispensa" if waived else "multa × dias restantes / dias totais",
-                {"cumpridos": total-left, "restantes": left, "total": total})
+                {"cumpridos": total-left, "restantes": left, "total": total,
+                 "último dia": (end - timedelta(days=1)).isoformat()})
     if i.kind == "crédito":
         return a, "crédito documentado", {}
     if i.kind == "reparo":
@@ -164,14 +209,14 @@ def principal(i):
             return a, "custo atribuído", {}
         require(i.depreciation_bps <= 10000, "Depreciação acima de 100%")
         return Fraction(a*(10000-i.depreciation_bps), 10000), "custo × (1 − depreciação)", {}
-    duration = days(i.start, i.end)
+    duration = days(i.start, stop(i))
     require(i.allocation in ("locador", "locatário"), "Comprovar responsabilidade")
     if i.allocation == "locador":
         return 0, "encargo do locador", {}
     require(i.kind != "extraordinário", "Rever encargo extraordinário")
     require(i.convention, "Comprovar convenção de rateio")
     if i.kind == "aluguel":
-        require(i.keys and i.end <= i.keys, "Conferir limite das chaves")
+        require(i.keys and stop(i) <= i.keys, "Conferir limite das chaves")
     if i.convention == "integral":
         return a, "valor integral da competência", {}
     denominator = 30 if i.convention == "30" else monthrange(i.start.year, i.start.month)[1]
@@ -186,13 +231,15 @@ def settle(i, base):
         require(all(p.day >= i.start for p in payments), "Devolução anterior ao depósito")
     balance = base - sum(p.amount for p in payments)
     require(balance >= 0, "Pagamento excedente. Segregar crédito")
-    if not any(x is not None for x in (i.due, i.through, i.daily_bps, i.fine_bps, i.adjustment_bps, i.index)):
+    if not any(x is not None for x in (i.due, i.through, i.interest_bps, i.interest_period,
+                                       i.fine_bps, i.adjustment_bps, i.index)):
         return balance, ""
     days(i.due, i.through)
     require(base and all(p.day <= i.through for p in payments), "Revisar incidência de mora")
     require(bool(i.index) == (i.adjustment_bps is not None), "Comprovar índice e variação")
     require(i.adjustment_bps is None or not payments, "Segmentar correção com pagamentos")
-    require(any((i.daily_bps, i.fine_bps, i.adjustment_bps)), "Comprovar taxa contratual")
+    require((i.interest_bps is None) == (i.interest_period is None), "Comprovar taxa de juros e período")
+    require(any((i.interest_bps, i.fine_bps, i.adjustment_bps)), "Comprovar taxa contratual")
     outstanding = base
     cursor = i.due
     weighted = 0
@@ -203,8 +250,10 @@ def settle(i, base):
         outstanding -= p.amount
     weighted += outstanding*(i.through-cursor).days
     overdue = base-sum(p.amount for p in payments if p.day <= i.due)
-    extra = weighted*(i.daily_bps or 0) + overdue*((i.fine_bps or 0)+(i.adjustment_bps or 0))
-    return balance + Fraction(extra, 10000), " + [Σ(saldo × dias) × juros diários + vencido × (multa única + variação)] / 10000"
+    interest = Fraction(weighted*(i.interest_bps or 0), PERIODS[i.interest_period or "dia"])
+    extra = interest + overdue*((i.fine_bps or 0)+(i.adjustment_bps or 0))
+    return balance + extra/10000, (" + [Σ(saldo × dias) × juros / dias do período (dia 1, mês 30, ano 365)"
+                                   " + vencido × (multa única + variação)] / 10000")
 
 
 def calculate(scenario, pool):
@@ -246,22 +295,23 @@ def calculate(scenario, pool):
             if i.keys:
                 keys.add(i.keys)
             if i.kind in ("crédito", "reparo", "caução") and i.end:
-                days(i.start, i.end)
+                days(i.start, stop(i))
             if i.kind == "caução" and i.keys:
                 require(i.start and i.keys >= i.start, "Chaves anteriores ao depósito")
             if i.kind == "aluguel" and i.convention == "integral":
-                days(i.start, i.end)
-                require(i.start.day == 1 and (i.end-i.start).days ==
+                days(i.start, stop(i))
+                require(i.start.day == 1 and (stop(i)-i.start).days ==
                         monthrange(i.start.year, i.start.month)[1], "Comprovar rateio do aluguel")
             if i.kind in ("crédito", "caução", "multa", "reparo"):
                 require(i.convention is None, "Convenção incompatível")
             require(i.kind == "caução" or (i.income is None and i.rent is None), "Dados de caução incompatíveis")
             require(i.kind == "reparo" or i.depreciation_bps is None, "Depreciação incompatível")
+            require(i.kind == "multa" or i.months is None, "Prazo em meses incompatível")
             base, formula, details = principal(i)
             if i.kind not in ("caução", "multa", "crédito", "reparo"):
                 prior = periods.setdefault(i.kind, [])
-                require(all(i.end <= a or i.start >= b for a,b in prior), "Competências sobrepostas")
-                prior.append((i.start, i.end))
+                require(all(stop(i) <= a or i.start >= b for a,b in prior), "Competências sobrepostas")
+                prior.append((i.start, stop(i)))
             value, extra = settle(i, base)
             rounded = int(value + Fraction(1, 2))
             line.update(result=rounded, display=format_brl(rounded), details=details,
@@ -310,8 +360,15 @@ def operative(memory):
     return "Proposta voluntária. " + scenarios[0]["summary"] + "."
 
 
+def same_version(memory):
+    versions = {s.get("version") for s in memory["scenarios"]} - {VERSION}
+    require(not versions, f"Memória emitida pela versão {', '.join(sorted(map(str, versions)))}. "
+                          "Conferir com app.rental_replay no commit da emissão")
+
+
 def verify_rental(raw, manifest, chunks, admitted):
     memory = manifest["rental_memory"]
+    same_version(memory)
     if "manifest_hash" in manifest:
         unsigned = {k: v for k, v in manifest.items()
                     if k not in ("manifest_hash", "platform_signature", "signature_algorithm")}

@@ -2,9 +2,9 @@ import { Calculator } from 'lucide-react'
 
 const labels = {
   amount: 'Valor de origem', rent: 'Aluguel na contratação', income: 'Rendimentos',
-  start: 'Início', end: 'Fim exclusivo', keys: 'Chaves', allocation: 'Atribuição',
+  start: 'Início', end: 'Último dia', months: 'Prazo em meses', keys: 'Chaves', allocation: 'Atribuição',
   convention: 'Rateio', due: 'Vencimento', through: 'Fim da mora', index: 'Índice',
-  daily_bps: 'Juros diários', fine_bps: 'Multa', adjustment_bps: 'Correção',
+  interest_bps: 'Juros', fine_bps: 'Multa', adjustment_bps: 'Correção',
   depreciation_bps: 'Depreciação'
 }
 
@@ -33,7 +33,8 @@ function Entry({ line }) {
     <ul>
       {Object.entries(labels).filter(([key]) => data[key] != null).map(([key, label]) =>
         <li key={key}>{label} · {['amount', 'rent', 'income'].includes(key)
-          ? brl(data[key]) : key.endsWith('_bps') ? data[key] + ' pontos-base' : data[key]}</li>)}
+          ? brl(data[key]) : key.endsWith('_bps') ? data[key] + ' pontos-base'
+            + (key === 'interest_bps' ? ' ao ' + data.interest_period : '') : data[key]}</li>)}
       {Object.entries(line.details || {}).map(([key, value]) =>
         <li key={key}>{key} · {key === 'limite' ? brl(value) : value}</li>)}
       {data.payments.map((p, i) => <li key={i}>Dedução em {p.day} · {brl(p.amount)}</li>)}

@@ -17,19 +17,24 @@ Aplique as regras fornecidas. Não calcule nem invente valores. Identifique loca
 responsabilidades, vigência e aditivos. Cite chunk e fragmento literal de cada fato.
 Registre em basis o fundamento e em pending cada lacuna, conflito ou hipótese não
 suportada. Use cenários completos separados para interpretações alternativas.
-Centavos inteiros, datas ISO, intervalos [start,end) exclusivos no fim, keys é
-a devolução efetiva. amount é base original, jamais saldo. Caução: start depósito,
-rent aluguel original, income rendimento documental inclusive se zero. Multa:
-valor integral, prazo vigente, allocation dispensa só com prova. Aluguel mensal
-por competência e reajuste; integral só para valor exato do período. Encargos:
-conferir cláusula de IPTU. Reparo: comparar vistorias, depreciação só com laudo
-ou cláusula. payments são pagamentos, devoluções ou abatimentos já efetivados,
-uma vez cada, com IDs únicos. Mora apenas contratual expressa: due vencimento,
-through data final, daily_bps juros simples diários, fine_bps multa única,
-adjustment_bps variação acumulada contratual documentada com index, em pontos
-base. Não estime taxa legal. Preencha offset_agreement só com acordo expresso
-entre as partes sobre compensação de créditos líquidos vencidos, sem impedimentos.
-Use indeterminado se faltar prova. Contestações não resolvidas impedem fechamento."""
+Centavos inteiros, datas ISO. start e end são o primeiro e o último dia, inclusive,
+como escritos no documento. keys é a devolução efetiva. amount é base original, jamais
+saldo. Caução: start depósito, rent aluguel original, income rendimento documental
+inclusive se zero. Multa: valor integral, start início da vigência e end último dia
+escrito, ou months se o contrato fixar o prazo em meses, nunca os dois; allocation
+dispensa só com prova. Aluguel e encargos por competência mensal: start e end delimitam
+os dias devidos dentro de um mês, com end anterior a keys; integral só para valor exato
+do mês civil completo. Encargos: conferir cláusula de IPTU. Reparo: comparar vistorias,
+depreciação só com laudo ou cláusula. payments são pagamentos, devoluções ou abatimentos
+já efetivados, uma vez cada, com IDs únicos. Mora apenas contratual expressa: due
+vencimento (data ou dia do mês escrito), through data final escrita, interest_bps taxa
+de juros simples exatamente como escrita, em pontos-base, com interest_period dia, mês
+ou ano conforme o texto (1% ao mês = 100 e mês), fine_bps multa única, adjustment_bps
+variação acumulada contratual documentada com index, em pontos-base. Não converta taxa
+de um período para outro. Não estime taxa legal. Preencha offset_agreement só com acordo
+expresso entre as partes sobre compensação de créditos líquidos vencidos, sem
+impedimentos. Use indeterminado se faltar prova. Contestações não resolvidas impedem
+fechamento."""
 
 
 def extract(manifest, case):
