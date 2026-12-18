@@ -15,6 +15,9 @@ VERSION = "locacao-2"
 # Encargos por competência: início e fim derivam do mês e das chaves, não do texto.
 DERIVED = {"aluguel", "ordinário", "extraordinário", "IPTU", "água", "energia", "gás", "outro"}
 PERIODS = {"dia": 1, "mês": 30, "ano": 365}
+MONTHS = "janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro"
+# Separa trechos citados para que nenhum valor, taxa ou período se forme na emenda.
+JOIN = "\n¶\n"
 UNITS = {
     "dia": r"(?:ao|por)\s+dia|a\.\s?d\.|diári[oa]s?",
     "mês": r"(?:ao|por)\s+m[êe]s|a\.\s?m\.|mensa(?:l|is)",
@@ -125,7 +128,12 @@ def check_values(obj, text):
         if obj.kind in DERIVED:
             skip |= {"start", "end"}
         if obj.due and not (obj.due.isoformat() in text or obj.due.strftime("%d/%m/%Y") in text):
-            require(re.search(rf"\bdia\s+0?{obj.due.day}(?!\d)", text, re.I), "Comprovar vencimento")
+            # Dia do mês só vale para competência mensal, no mês dela ou no seguinte.
+            require(obj.kind in DERIVED and obj.start and
+                    (obj.due.year*12 + obj.due.month) - (obj.start.year*12 + obj.start.month) in (0, 1),
+                    "Comprovar data de vencimento")
+            require(re.search(rf"\bdia\s+0?{obj.due.day}(?![\d/-]|\.\d)(?!\s+de\s+(?:{MONTHS}))",
+                              text, re.I), "Comprovar vencimento")
             skip.add("due")
         if obj.months is not None:
             require(re.search(rf"(?<![\d.,]){obj.months}\s*(?:\([^)]{{0,40}}\)\s*)?m[êe]s(?:es)?\b",
@@ -215,8 +223,8 @@ def principal(i):
         return 0, "encargo do locador", {}
     require(i.kind != "extraordinário", "Rever encargo extraordinário")
     require(i.convention, "Comprovar convenção de rateio")
-    if i.kind == "aluguel":
-        require(i.keys and stop(i) <= i.keys, "Conferir limite das chaves")
+    # Período deduzido: a estrutura substitui a prova literal das datas.
+    require(i.keys and stop(i) <= i.keys, "Conferir limite das chaves")
     if i.convention == "integral":
         return a, "valor integral da competência", {}
     denominator = 30 if i.convention == "30" else monthrange(i.start.year, i.start.month)[1]
@@ -277,7 +285,7 @@ def calculate(scenario, pool):
             require(i.sources, "Juntar evidências")
             refs = [cite(Reference(**r), pool) for r in data["sources"]]
             line["sources"] = refs
-            check_values(i, "\n".join(r["quote"] for r in refs))
+            check_values(i, JOIN.join(r["quote"] for r in refs))
             require(len({r["document_sha256"] for r in refs}) ==
                     len({r["document_id"] for r in refs}), "Documentos duplicados")
             ids = [("id", i.id)]

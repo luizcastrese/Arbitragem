@@ -212,3 +212,40 @@ def test_previous_version_is_refused():
     same_version({"scenarios": [run(deposit)]})
     with pytest.raises(ValueError, match="locacao-1"):
         same_version({"scenarios": [run(deposit) | {"version": "locacao-1"}]})
+
+
+def test_derived_charge_periods_stop_at_keys():
+    text = "Conta de água de R$ 80,00. Chaves entregues em 16/03/2024."
+    water = dict(kind="água", amount=8000, convention="integral", allocation="locatário")
+    assert real(text, start="2024-02-10", end="2024-03-11", keys="2024-03-16", **water)["net"] == -8000
+    assert real(text, start="2024-04-01", end="2024-04-30", keys="2024-03-16", **water)["net"] is None
+    assert real(text, start="2024-03-01", end="2024-03-16", keys="2024-03-16", **water)["net"] is None
+    assert real(text, start="2024-02-10", end="2024-03-11", **water)["net"] is None
+
+
+def test_due_day_only_for_monthly_competence():
+    text = ("Aluguel de R$ 1.000,00 com vencimento no dia 05/03/2024. Juros de 1% ao mês. "
+            "Chaves entregues em 01/04/2024. Débito apurado até 05/04/2024.")
+    march = dict(kind="aluguel", amount=100000, start="2024-03-01", end="2024-03-31",
+                 keys="2024-04-01", convention="integral", allocation="locatário",
+                 through="2024-04-05", interest_bps=100, interest_period="mês")
+    assert real(text, due="2024-03-05", **march)["net"] == -101033
+    assert real(text, due="2024-04-05", **march)["net"] is None
+    monthly = text.replace("no dia 05/03/2024", "todo dia 05")
+    assert real(monthly, due="2024-03-05", **march)["net"] == -101033
+    assert real(monthly, due="2024-05-05", **march)["net"] is None
+    assert real(text.replace("no dia 05/03/2024", "no dia 05 de março"),
+                due="2024-03-05", **march)["net"] is None
+
+
+def test_split_quotes_do_not_form_a_rate():
+    first, second = "Juros de mora de 1%", "ao mês sobre R$ 100,00 vencido em 01/02/2024 até 01/03/2024."
+    text = first + " (ver cláusula) " + second
+    chunks = [dict(id="r", document_id="dr", text=text, sha256=sha256_text(text))]
+    pool = evidence(dict(documents=[dict(id="dr", admitted=True, sha256=sha256_text(text))],
+                         chunks=chunks), chunks)
+    entry = dict(id="x", kind="crédito", description="x", basis="contrato", status="comprovado",
+                 amount=10000, due="2024-02-01", through="2024-03-01", interest_bps=100,
+                 interest_period="mês", sources=[dict(chunk="r", quote=first), dict(chunk="r", quote=second)])
+    result = calculate(Scenario(premise="p", tenant="claimant", items=[entry], pending=[]), pool)
+    assert result["net"] is None

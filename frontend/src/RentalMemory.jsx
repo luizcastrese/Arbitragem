@@ -8,6 +8,9 @@ const labels = {
   depreciation_bps: 'Depreciação'
 }
 
+// Memórias locacao-1 usavam fim exclusivo e juros diários.
+const legacy = { end: 'Fim exclusivo', daily_bps: 'Juros diários' }
+
 function brl(value) {
   const n = BigInt(value)
   return 'R$ ' + (n / 100n).toLocaleString('pt-BR') + ',' + String(n % 100n).padStart(2, '0')
@@ -31,10 +34,10 @@ function Entry({ line }) {
     <p>{data.basis}</p>
     <strong>{line.formula}</strong>
     <ul>
-      {Object.entries(labels).filter(([key]) => data[key] != null).map(([key, label]) =>
+      {Object.entries(line.version === 'locacao-1' ? { ...labels, ...legacy } : labels).filter(([key]) => data[key] != null).map(([key, label]) =>
         <li key={key}>{label} · {['amount', 'rent', 'income'].includes(key)
           ? brl(data[key]) : key.endsWith('_bps') ? data[key] + ' pontos-base'
-            + (key === 'interest_bps' ? ' ao ' + data.interest_period : '') : data[key]}</li>)}
+            + (key === 'interest_bps' && data.interest_period ? ' ao ' + data.interest_period : '') : data[key]}</li>)}
       {Object.entries(line.details || {}).map(([key, value]) =>
         <li key={key}>{key} · {key === 'limite' ? brl(value) : value}</li>)}
       {data.payments.map((p, i) => <li key={i}>Dedução em {p.day} · {brl(p.amount)}</li>)}
