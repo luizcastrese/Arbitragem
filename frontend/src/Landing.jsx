@@ -88,7 +88,7 @@ const PAYER_QUESTIONS = [
   },
   {
     question: 'E se o cálculo estiver errado?',
-    answer: 'O servidor confere cada número com o documento citado. Divergência invalida a decisão, há recurso automático e, na dúvida, o sistema se abstém em vez de decidir.'
+    answer: 'A conta é feita por um módulo determinístico, não pela IA. Cada dado aponta para o trecho do documento de onde veio, e o servidor confere se esse trecho existe. Se a decisão divergir da memória de cálculo, prevalece a memória. Há recurso automático e, na dúvida, o sistema se abstém.'
   },
   {
     question: 'E os dados dos clientes?',
