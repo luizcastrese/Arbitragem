@@ -2,11 +2,14 @@ import { Calculator } from 'lucide-react'
 
 const labels = {
   amount: 'Valor de origem', rent: 'Aluguel na contratação', income: 'Rendimentos',
-  start: 'Início', end: 'Fim exclusivo', keys: 'Chaves', allocation: 'Atribuição',
+  start: 'Início', end: 'Último dia', months: 'Prazo em meses', keys: 'Chaves', allocation: 'Atribuição',
   convention: 'Rateio', due: 'Vencimento', through: 'Fim da mora', index: 'Índice',
-  daily_bps: 'Juros diários', fine_bps: 'Multa', adjustment_bps: 'Correção',
+  interest_bps: 'Juros', fine_bps: 'Multa', adjustment_bps: 'Correção',
   depreciation_bps: 'Depreciação'
 }
+
+// Memórias locacao-1 usavam fim exclusivo e juros diários.
+const legacy = { end: 'Fim exclusivo', daily_bps: 'Juros diários' }
 
 function brl(value) {
   const n = BigInt(value)
@@ -31,9 +34,10 @@ function Entry({ line }) {
     <p>{data.basis}</p>
     <strong>{line.formula}</strong>
     <ul>
-      {Object.entries(labels).filter(([key]) => data[key] != null).map(([key, label]) =>
+      {Object.entries(line.version === 'locacao-1' ? { ...labels, ...legacy } : labels).filter(([key]) => data[key] != null).map(([key, label]) =>
         <li key={key}>{label} · {['amount', 'rent', 'income'].includes(key)
-          ? brl(data[key]) : key.endsWith('_bps') ? data[key] + ' pontos-base' : data[key]}</li>)}
+          ? brl(data[key]) : key.endsWith('_bps') ? data[key] + ' pontos-base'
+            + (key === 'interest_bps' && data.interest_period ? ' ao ' + data.interest_period : '') : data[key]}</li>)}
       {Object.entries(line.details || {}).map(([key, value]) =>
         <li key={key}>{key} · {key === 'limite' ? brl(value) : value}</li>)}
       {data.payments.map((p, i) => <li key={i}>Dedução em {p.day} · {brl(p.amount)}</li>)}
