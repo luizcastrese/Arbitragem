@@ -1,3 +1,4 @@
+import RentalMemory from './RentalMemory.jsx'
 import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
@@ -371,6 +372,8 @@ function CaseWorkspace({
           privacy={privacy}
         />
       )}
+
+      <RentalMemory memory={caseData.locked_manifest?.rental_memory} />
 
       {CALCULATION_MATTERS.has(caseData.pathway?.matter_framework_id)
         && (caseData.documents.length > 0 || caseData.calculation) && (
@@ -1269,6 +1272,8 @@ function NextAction({
               />
             </label>
           </div>
+
+      <RentalMemory memory={caseData.locked_manifest?.rental_memory} />
 
           {CALCULATION_MATTERS.has(caseData.pathway?.matter_framework_id) && (
             <AttachChecklist documents={caseData.documents || []} />

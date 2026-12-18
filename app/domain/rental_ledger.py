@@ -257,3 +257,28 @@ def calculate(scenario, pool):
                   summary="Saldo em aberto" if pending else
                   f"{debtor.capitalize()} pagaria {format_brl(abs(net))} ao {creditor}" if net else "Saldo zerado")
     return dict(result, sha256=canonical_hash(result))
+
+
+def operative(memory):
+    scenarios = memory["scenarios"]
+    if len(scenarios) != 1 or scenarios[0]["net"] is None:
+        return None
+    return "Proposta voluntária. " + scenarios[0]["summary"] + "."
+
+
+def verify_rental(raw, manifest, chunks, admitted):
+    memory = manifest["rental_memory"]
+    pool = {k: v for k, v in evidence(manifest, chunks).items() if v["document_id"] in admitted}
+    rebuilt = [calculate(Scenario.model_validate(s), pool) for s in memory["parameters"]["scenarios"]]
+    require(canonical_hash(rebuilt) == canonical_hash(memory["scenarios"]), "Memória não reproduzível")
+    require(raw.get("rental_memory") == memory, "Memória divergente ou ausente")
+    require(raw.get("remedy_calculation") is None and not raw.get("calculation"),
+            "Valor financeiro externo à memória")
+    if raw.get("outcome") == "inconclusive":
+        require(raw.get("decision") == "Sem proposta financeira.", "Texto financeiro não autorizado")
+    else:
+        require(operative(memory) and raw.get("decision") == operative(memory),
+                "Proposta divergente ou saldo em aberto")
+        s = rebuilt[0]
+        if s["net"] and raw.get("outcome") != "partial":
+            require((raw["outcome"] == s["tenant"]) == (s["net"] > 0), "Credor divergente")

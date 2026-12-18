@@ -192,6 +192,12 @@ def build_process_manifest(
         },
     }
 
+    from app.domain.frameworks import RENTAL_EXIT
+
+    if framework.get("id") == RENTAL_EXIT:
+        from app.agents.rental import extract
+
+        manifest["rental_memory"] = extract(manifest, case)
     manifest["manifest_hash"] = canonical_hash(manifest)
 
     signed_manifest = attach_signature(manifest)

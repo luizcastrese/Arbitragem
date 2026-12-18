@@ -149,6 +149,24 @@ def _calculation_memory(document: Document, memory: Dict[str, Any]) -> None:
         document.add_paragraph(text, style="List Bullet")
 
 
+def _rental(document, memory):
+    if not memory:
+        return
+    document.add_heading("Liquidação locatícia voluntária", level=2)
+    for scenario in memory["scenarios"]:
+        document.add_paragraph(scenario["premise"] + " · " + scenario["summary"])
+        for line in scenario["lines"]:
+            document.add_paragraph(
+                f"{line['side']} · {line['label']} · {line['status']} · "
+                f"{line.get('display', 'indeterminado')} — {line['formula']}", style="List Bullet")
+            document.add_paragraph(str(line["inputs"]))
+            for source in line["sources"]:
+                document.add_paragraph(f"{source['name']} · {source['id']} · {source['document_sha256']}")
+        for issue in scenario["pending"]:
+            document.add_paragraph(issue)
+        document.add_paragraph(scenario["sha256"])
+
+
 def _agreement(document: Document, record: Dict[str, Any]) -> None:
     agreement = record.get("agreement") or {}
     document.add_heading("IV. Termo de acordo", level=1)
@@ -157,6 +175,7 @@ def _agreement(document: Document, record: Dict[str, Any]) -> None:
         f"{agreement.get('round_number')}, nos seguintes termos:"
     )
     _bullets(document, agreement.get("terms") or [])
+    _rental(document, agreement.get("rental_memory"))
     if agreement.get("calculation"):
         _calculation_memory(document, agreement["calculation"])
     accepted = agreement.get("accepted_at") or {}
@@ -230,6 +249,7 @@ def _operative(document: Document, record: Dict[str, Any]) -> None:
         for item in remedy.get("inputs") or []:
             rows.append((str(item.get("name")), format_money(item.get("value_minor_units"), item.get("currency"))))
     _add_key_value_table(document, rows)
+    _rental(document, decision.get("rental_memory"))
     if decision.get("calculation"):
         _calculation_memory(document, decision["calculation"])
 

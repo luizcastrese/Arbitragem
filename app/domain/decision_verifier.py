@@ -422,7 +422,16 @@ def verify_decision(
                 )
             )
 
-    if parsed.remedy_calculation:
+    if "rental_memory" in manifest:
+        from app.domain.rental_ledger import verify_rental
+
+        try:
+            verify_rental(raw, manifest, chunks, admitted_ids)
+            verified_calcs += 1
+        except (ValueError, KeyError, TypeError, IndexError) as exc:
+            errors.append(_issue("rental_mismatch", str(exc) if type(exc) is ValueError
+                                 else "Dados inválidos na memória locatícia."))
+    elif parsed.remedy_calculation:
         calc = parsed.remedy_calculation
         if not calc.inputs:
             errors.append(_issue("calculation_without_inputs", "Cálculo sem insumos."))

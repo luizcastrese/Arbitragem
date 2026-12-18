@@ -83,3 +83,43 @@ def test_interest():
     assert run(credit)["net"] == 9000 + 1400 + 90 + 200
     assert run(item("crédito", 1, due="2024-01-01", through="2024-02-01",
                     daily_bps=100, fine_bps=200, adjustment_bps=1000, index="contratual"))["net"] == 1
+
+
+def test_signed_flow(monkeypatch):
+    from types import SimpleNamespace
+    from app.agents import rental
+    from app.core.manifest import build_process_manifest
+    from app.core.signing import verify_signature
+    from app.domain.decision_verifier import verify_decision
+    from app.domain.frameworks import get_framework, RENTAL_EXIT
+    from app.domain.rental_ledger import operative
+    from app.reports.decision_record import _decision_section
+
+    f = get_framework(RENTAL_EXIT)
+    reading = rental.Reading(scenarios=[scenario(deposit)])
+    monkeypatch.setattr(rental, "generate_structured", lambda **k: SimpleNamespace(
+        effective_provider="test", effective_model="test", provider_response_id=None, parsed_output=reading))
+    m = build_process_manifest(MANIFEST, f.lock_summary(), {}, [])
+    assert verify_signature(m)
+    memory = m["rental_memory"]
+    ref = dict(document_id="d", document_sha256=sha256_text(TEXT), chunk_id="c",
+               chunk_sha256=sha256_text(TEXT), quoted_text=TEXT, support_type="direct")
+    rule = next(r for r in f.rules if r.id.endswith(":deposit"))
+    raw = dict(rental_memory=memory, decision=operative(memory), outcome="claimant",
+               framework_id=f.id, framework_version=f.version, confidence=1,
+               material_findings=[dict(finding_id="dep", proposition="Caução paga",
+                    status="established", evidence=[ref], confidence=1)],
+               rule_applications=[dict(rule_id=rule.id, rule_version=rule.version,
+                    findings_used=["dep"], application_reasoning="Há extrato", conclusion="Devolver")])
+
+    def check(chunks=CHUNKS, **changes):
+        return verify_decision(raw | changes, m, m["documents"], chunks, f)
+
+    assert check().valid, check().errors
+    assert _decision_section(dict(decision=raw), "decision")["rental_memory"] == memory
+    assert not check(decision="Pagar R$ 999,00").valid
+    assert not check(outcome="respondent").valid
+    assert not check([CHUNKS[0] | dict(text="alterado")]).valid
+    memory["scenarios"][0]["net"] = 42
+    assert not check().valid
+    assert not verify_signature(m)

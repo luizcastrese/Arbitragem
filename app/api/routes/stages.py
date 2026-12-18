@@ -191,6 +191,10 @@ def assess_case_conciliation(
     }
     for key, query in rental_queries(case_data.get("locked_manifest")).items():
         context["retrieved_evidence"][key] = _retrieve(case_data, query)
+    memory = case_data["locked_manifest"].get("rental_memory")
+    if memory:
+        context["calculation"] = {"instruction": "Analise as premissas locatícias e pendências. "
+                                                 "O servidor emitirá os termos financeiros."}
     round_number = len(rounds) + 1
 
     def work(job_db: Session):
@@ -208,6 +212,12 @@ def assess_case_conciliation(
             _consumer_name(case_data),
             round_number,
         )
+        if memory:
+            from app.domain.rental_ledger import operative
+
+            term = operative(memory)
+            conciliation["possible_terms"] = [term] if term else []
+            conciliation["calculation"].update(status="rental", sha256=canonical_hash(memory))
         updated_rounds = [*rounds, conciliation]
         save_stage(
             job_db,

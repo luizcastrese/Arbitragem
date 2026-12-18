@@ -120,6 +120,10 @@ def organize_case(
         "model_policy": (manifest or {}).get("model_policy") or {},
     }
 
+    if (manifest or {}).get("rental_memory"):
+        payload["rental_memory"] = manifest["rental_memory"]
+        payload["instruction"] = "Confronte premissas, provas e pendências. Não recalcule valores."
+
     try:
         result = call_openai_structured(
             system_prompt=PROMPT.text,

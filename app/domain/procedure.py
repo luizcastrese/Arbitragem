@@ -146,7 +146,22 @@ def generate_and_verify_decision(
     """Gera uma decisão, verifica e persiste o run. Não marca attestation."""
     manifest = case_data.get("locked_manifest") or {}
     framework = _framework_from_manifest(manifest)
+    memory = manifest.get("rental_memory")
+    if memory:
+        from app.domain.rental_ledger import operative
+
+        decision_input["calculation"] = {
+            "instruction": "Use remedy_calculation nulo. Copie literalmente o dispositivo em decision "
+                           "se concordar com a memória. Se houver divergência ou faltar saldo, "
+                           "use inconclusive e decision igual a 'Sem proposta financeira.'. "
+                           "Fundamente nas regras e achados, sem propor outros valores.",
+            "dispositivo": operative(memory),
+        }
     decision = judge_decide_case(decision_input, agent=agent)
+    if memory:
+        decision["rental_memory"] = memory
+        if (decision.get("execution") or {}).get("mode") == "safe_fallback":
+            decision["decision"] = "Sem proposta financeira."
     persist_llm_execution(
         db,
         case,
@@ -331,6 +346,11 @@ def run_automatic_review(
 ) -> Dict[str, Any]:
     payload = reviewer_payload(case_data, decision, verification)
     review = review_decision(payload)
+    divergences = [issue["message"] for issue in verification.get("errors", [])
+                   if issue.get("code") == "rental_mismatch"]
+    if divergences:
+        review.update(approved=False, outcome="rejected")
+        review.setdefault("calculation_issues", []).extend(divergences)
     persist_llm_execution(
         db,
         case,
@@ -525,6 +545,9 @@ def run_appeal(
         corrected = appeal_result["corrected_decision"]
         if isinstance(corrected, dict):
             framework = _framework_from_manifest(case_data.get("locked_manifest") or {})
+            memory = (case_data.get("locked_manifest") or {}).get("rental_memory")
+            if memory:
+                corrected["rental_memory"] = memory
             verification_obj = verify_decision(
                 corrected,
                 case_data.get("locked_manifest") or {},

@@ -195,6 +195,9 @@ def _agreement(case_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             memory = _calculation_memory(round_data.get("calculation"))
             if memory:
                 result["calculation"] = memory
+            rental = (case_data.get("locked_manifest") or {}).get("rental_memory")
+            if rental:
+                result["rental_memory"] = rental
             return result
     return None
 
@@ -381,6 +384,8 @@ def _decision_section(case_data: Dict[str, Any], kind: str) -> Optional[Dict[str
     memory = _calculation_memory(decision.get("calculation"))
     if memory:
         section["calculation"] = memory
+    if decision.get("rental_memory"):
+        section["rental_memory"] = decision["rental_memory"]
     return section
 
 
