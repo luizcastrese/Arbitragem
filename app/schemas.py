@@ -471,3 +471,19 @@ class AdminUserActiveRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     active: bool
     reason: str = Field(min_length=5, max_length=500)
+
+
+class RentalStatementRequest(BaseModel):
+    """Manifestação sobre um lançamento da memória locatícia ou item do checklist."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    target: str = Field(pattern=r"^(line|checklist)$")
+    item: str = Field(min_length=1, max_length=200)
+    stance: str = Field(min_length=1, max_length=40)
+    scope: Optional[str] = Field(default=None, max_length=40)
+    text: str = Field(default="", max_length=4000)
+    document_id: Optional[str] = Field(default=None, max_length=80)
+    reply_to: Optional[str] = Field(default=None, max_length=80)
+    scenario_index: Optional[int] = Field(default=None, ge=0, le=50)
+    scenario_sha256: Optional[str] = Field(default=None, max_length=80)
+    memory_sha256: Optional[str] = Field(default=None, max_length=80)

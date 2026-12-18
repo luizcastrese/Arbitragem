@@ -149,22 +149,100 @@ def _calculation_memory(document: Document, memory: Dict[str, Any]) -> None:
         document.add_paragraph(text, style="List Bullet")
 
 
+RENTAL_INPUTS = {
+    "description": "Descrição", "basis": "Fundamento", "amount": "Valor original (centavos)",
+    "start": "Início", "end": "Último dia", "keys": "Entrega das chaves", "rent": "Aluguel (centavos)",
+    "income": "Rendimentos (centavos)", "allocation": "Atribuição", "convention": "Convenção de rateio",
+    "depreciation_bps": "Depreciação (pontos-base)", "months": "Prazo (meses)", "due": "Vencimento",
+    "through": "Até", "interest_bps": "Juros (pontos-base)", "interest_period": "Período dos juros",
+    "fine_bps": "Multa (pontos-base)", "adjustment_bps": "Variação (pontos-base)", "index": "Índice",
+}
+PARTY_ROLE = {"locatário": "Locatário", "locador": "Locador"}
+STANCE_LABELS = {
+    "concorda": "concorda", "contesta": "contesta", "esclarecer": "pede esclarecimento",
+    "responde": "responde", "vincula": "vinculou documento", "desvincula": "retirou vínculo",
+    "nao_se_aplica": "declarou que não se aplica", "insuficiente": "apontou insuficiência",
+}
+SCOPE_LABELS = {"fato": "fato", "interpretacao": "interpretação", "lancamento": "lançamento"}
+SCOPE_PHRASES = {"fato": "quanto ao fato", "interpretacao": "quanto à interpretação",
+                 "lancamento": "quanto ao lançamento"}
+CHECKLIST_LABELS = {"apresentado": "apresentado", "faltante": "faltante", "contestado": "contestado",
+                    "insuficiente": "insuficiente", "nao_se_aplica": "não se aplica",
+                    "aguardando_resposta": "aguardando resposta"}
+
+
 def _rental(document, memory):
     if not memory:
         return
     document.add_heading("Liquidação locatícia voluntária", level=2)
     for scenario in memory["scenarios"]:
-        document.add_paragraph(scenario["premise"] + " · " + scenario["summary"])
+        document.add_paragraph(f"Cenário: {scenario['premise']} · {scenario['summary']}")
         for line in scenario["lines"]:
             document.add_paragraph(
                 f"{line['side']} · {line['label']} · {line['status']} · "
-                f"{line.get('display', 'indeterminado')} — {line['formula']}", style="List Bullet")
-            document.add_paragraph(str(line["inputs"]))
+                f"{line.get('display') or 'valor indeterminado'} — {line['formula'] or 'sem fórmula aplicada'}",
+                style="List Bullet")
+            inputs = line.get("inputs") or {}
+            details = [f"{label}: {inputs[key]}" for key, label in RENTAL_INPUTS.items()
+                       if inputs.get(key) not in (None, "", [])]
+            if details:
+                document.add_paragraph("; ".join(details))
+            if line.get("issue"):
+                document.add_paragraph(f"Pendência: {line['issue']}")
+            document.add_paragraph(f"Arredondamento: {line.get('rounding')} · método {line.get('version')}")
             for source in line["sources"]:
-                document.add_paragraph(f"{source['name']} · {source['id']} · {source['document_sha256']}")
+                document.add_paragraph(
+                    f"Documento {source.get('document_id')} ({source.get('name') or 'sem nome'}) · trecho "
+                    f"{source.get('id')} · SHA-256 {source.get('document_sha256')}: “{source.get('quote')}”")
         for issue in scenario["pending"]:
-            document.add_paragraph(issue)
-        document.add_paragraph(scenario["sha256"])
+            document.add_paragraph(f"Pendente: {issue}")
+        document.add_paragraph(f"Hash do cenário: {scenario['sha256']}")
+
+
+def _rental_dispute(document, record):
+    dispute = record.get("rental_dispute")
+    if not dispute:
+        return
+    document.add_heading("Pontos incontroversos, controvertidos e manifestações", level=1)
+    document.add_paragraph(dispute.get("notice") or "")
+    party = lambda key, roles: f"{_party_name(record, key)}" + (
+        f" ({PARTY_ROLE.get(roles.get(key), '')})" if roles.get(key) else "")
+    for scenario in dispute["scenarios"]:
+        document.add_heading(f"Cenário: {scenario['premise']}", level=2)
+        for position, title in (("incontroverso", "Incontroverso"), ("contestado", "Controvertido"),
+                                ("esclarecimento_pendente", "Esclarecimento pendente"),
+                                ("aguardando_manifestacao", "Sem manifestação das duas partes"),
+                                ("indeterminado", "Indeterminado")):
+            lines = [line for line in scenario["lines"] if line["position"] == position]
+            if not lines:
+                continue
+            document.add_paragraph(title)
+            for line in lines:
+                scopes = ", ".join(SCOPE_LABELS.get(s, s) for s in line.get("contested_scopes") or [])
+                document.add_paragraph(
+                    f"{line['id']} · {line['label']} · {line['side']} · "
+                    f"{line.get('display') or 'valor indeterminado'}"
+                    + (f" · contestado quanto a: {scopes}" if scopes else ""),
+                    style="List Bullet")
+        document.add_paragraph(
+            "Saldo final: " + (format_money(scenario["net"], "BRL") if scenario["net_is_final"] else "não determinável")
+            + " · Saldo do que já é incontroverso: " + format_money(scenario["uncontested_balance"], "BRL"))
+    document.add_heading("Checklist documental", level=2)
+    for item in dispute["checklist"]:
+        docs = ", ".join(item["documents"]) or "nenhum documento vinculado"
+        note = f" — {item['note']}" if item.get("note") else ""
+        document.add_paragraph(f"{item['label']}: {CHECKLIST_LABELS.get(item['status'], item['status'])} ({docs}){note}", style="List Bullet")
+    document.add_heading("Histórico de manifestações", level=2)
+    roles = (dispute["scenarios"] or [{}])[0].get("roles") or {}
+    for item in dispute["statements"]:
+        scope = f" {SCOPE_PHRASES[item['scope']]}" if item.get("scope") in SCOPE_PHRASES else ""
+        version = "" if item.get("current") else " [versão anterior da memória]"
+        document.add_paragraph(
+            f"{_format_timestamp(item.get('created_at'))} · {party(item['party'], roles)} "
+            f"{STANCE_LABELS.get(item['stance'], item['stance'])}{scope} · {item['item']}{version}"
+            + (f": {item['text']}" if item.get("text") else "")
+            + (f" · documento {item['document_id']}" if item.get("document_id") else ""),
+            style="List Bullet")
 
 
 def _agreement(document: Document, record: Dict[str, Any]) -> None:
@@ -430,6 +508,7 @@ def build_decision_record_docx(record: Dict[str, Any]) -> BytesIO:
         _grounds(document, record)
         _operative(document, record)
         _review(document, record)
+    _rental_dispute(document, record)
     _legal_effect(document, record)
     _integrity(document, record)
 

@@ -652,7 +652,62 @@ def build_decision_record(
             "procedure_version": manifest.get("procedure_version"),
         },
     }
+    dispute = _rental_dispute(case_data)
+    if dispute:
+        # Só em casos de locação com manifestações: os autos anteriores não
+        # mudam de forma nem de hash.
+        body["rental_dispute"] = dispute
     return sign_record(body)
+
+
+def _rental_dispute(case_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Pontos incontroversos e controvertidos, e o histórico de manifestações.
+
+    Usa só a memória travada e as manifestações sobre a versão dela. Nada aqui
+    recalcula valores nem transforma concordância com lançamento em aceite.
+    """
+    from app.domain.rental_dispute import dispute_view, is_rental
+
+    statements = case_data.get("rental_statements") or []
+    if not is_rental(case_data) or not statements:
+        return None
+    view = dispute_view(case_data, statements)
+    return {
+        "memory_sha256": view["memory_sha256"],
+        "memory_version": view["memory_version"],
+        "scenarios": [
+            {
+                "index": item["index"],
+                "sha256": item["sha256"],
+                "premise": item["premise"],
+                "roles": item["roles"],
+                "net": item["net"],
+                "net_is_final": item["net_is_final"],
+                "uncontested_balance": item["uncontested_balance"],
+                "lines": [
+                    {key: line[key] for key in ("id", "label", "side", "status", "result", "display",
+                                                 "position", "position_label", "contested_scopes", "issue")}
+                    for line in item["lines"]
+                ],
+            }
+            for item in view["scenarios"]
+        ],
+        "checklist": [
+            {"key": item["key"], "label": item["label"], "status": item["status"],
+             "documents": [doc["id"] for doc in item["documents"]], "note": item["note"]}
+            for item in view["checklist"]
+        ],
+        "statements": [
+            {key: item.get(key) for key in ("id", "party", "target", "item", "scenario_index", "stance",
+                                            "scope", "text", "document_id", "reply_to", "created_at",
+                                            "memory_sha256", "current")}
+            for item in view["statements"]
+        ],
+        "notice": (
+            "Concordar com um lançamento não é aceitar a proposta. Manifestações de "
+            "versão anterior da memória ficam no histórico e não contam para a consolidação."
+        ),
+    }
 
 
 def sign_record(body: Dict[str, Any]) -> Dict[str, Any]:

@@ -168,7 +168,11 @@ def legal_actions(case_data: Dict[str, Any]) -> Dict[str, Any]:
         return _pack(
             ["conciliate"],
             [],
-            ["O conjunto está travado. A composição vem antes do julgamento."],
+            [
+                "O conjunto está travado. A negociação vem antes da proposta de acerto."
+                if (case_data.get("pathway") or {}).get("matter_framework_id") == "residential_rental_exit_v1"
+                else "O conjunto está travado. A composição vem antes do julgamento."
+            ],
         )
 
     if round_data and not organized:

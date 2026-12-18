@@ -47,6 +47,7 @@ from app.api.routes import (
     payments,
     procedure,
     records,
+    rental,
     stages,
 )
 from app.api.steward import StewardRecoveryLoop
@@ -249,6 +250,7 @@ for module in (
     attestation,
     payments,
     records,
+    rental,
 ):
     app.include_router(module.router)
 
