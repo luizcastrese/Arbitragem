@@ -217,16 +217,19 @@
   .fee-list li { flex-wrap: wrap; }
 }
 
-/* O mesmo caso na Justiça: linha inteira abaixo das três colunas do exemplo. */
-.calc-court { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 32px; align-items: end; padding: 28px; border-top: 1px solid var(--line); }
-.calc-court h3 { margin: 0 0 18px; color: var(--danger); font-size: 12px; font-weight: 700; letter-spacing: .14em; line-height: 1.4; text-transform: uppercase; }
-.court-side .proposal-total b { color: var(--danger); font-size: clamp(26px, 2.6vw, 34px); }
-.calc-both { margin: 0; padding: 18px 28px; color: var(--ink); background: var(--green-50); border-top: 1px solid var(--line); font-weight: 600; line-height: 1.55; }
-.payer-faq { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; margin: 36px 0 0; padding-top: 28px; border-top: 1px solid var(--line); }
-.payer-faq dt { margin-bottom: 8px; font-family: var(--font-display); font-size: 19px; font-weight: 500; }
-.payer-faq dd { margin: 0; color: var(--muted); line-height: 1.6; }
-@media (max-width: 860px) {
-  .calc-court, .payer-faq { grid-template-columns: 1fr; }
-  .calc-court { gap: 18px; padding: 22px; }
-  .calc-both { padding: 16px 22px; }
+/* Justiça × Valinor */
+.compare-table { margin-top: 32px; background: white; border: 1px solid var(--line); border-radius: 24px; box-shadow: var(--shadow-card); overflow: hidden; }
+.compare-row { display: grid; grid-template-columns: minmax(140px, .7fr) minmax(0, 1.4fr) minmax(0, 1.4fr); gap: 24px; padding: 20px 28px; border-top: 1px solid var(--line); font-size: 14.5px; line-height: 1.6; color: #3e4b63; }
+.compare-row strong { color: var(--ink); font-family: var(--font-display); font-size: 18px; font-weight: 400; }
+.compare-head { border-top: 0; color: var(--green-700); background: var(--green-50); font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+.compare-valinor { color: var(--ink); font-weight: 600; }
+.record-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; color: #3e4b63; font-size: 15px; line-height: 1.5; }
+.record-list li { display: flex; gap: 10px; align-items: flex-start; }
+.record-list svg { flex: none; margin-top: 3px; color: var(--green-700); }
+@media (max-width: 780px) {
+  .compare-head { display: none; }
+  .compare-row { grid-template-columns: 1fr; gap: 6px; padding: 18px 20px; }
+  .compare-row span[role="cell"]::before { display: block; color: var(--green-700); font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+  .compare-row span[role="cell"]:nth-of-type(1)::before { content: 'Pela Justiça'; }
+  .compare-row span[role="cell"]:nth-of-type(2)::before { content: 'Pela Valinor'; }
 }

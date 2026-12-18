@@ -1,222 +1,204 @@
 import { HeroArt } from './ValinorMark.jsx'
 import {
   ArrowRight,
-  Calculator,
   Check,
-  Clock,
   FileCheck2,
-  Gavel,
+  FileText,
   Handshake,
   Mail,
   Scale,
-  ShieldCheck,
-  TrendingDown,
   X
 } from 'lucide-react'
 import { CONTACT_EMAIL } from './shared.js'
 import './landing.css'
 
 // ---------------------------------------------------------------------------
-// Conteúdo editável da landing. Os números do exemplo são fictícios e foram
-// conferidos entre si (parcela, diferença, total); mude todos juntos.
+// Conteúdo editável da landing. Setor atual: acerto de saída de locação
+// residencial (matéria residential_rental_exit_v1). Os números do exemplo são
+// fictícios e conferidos entre si; mude todos juntos.
 // ---------------------------------------------------------------------------
 
-// Valor cobrado do banco ou escritório por caso resolvido. Com `null`, a página
-// mostra "Sob consulta"; use um texto como 'R$ 490' para publicar o preço.
-const PRICE_PER_RESOLVED_CASE = null
+// Preço do procedimento por caso. Com `null`, a página mostra "Sob consulta";
+// use um texto como 'R$ 149' para publicar o valor.
+const PRICE_PER_CASE = null
 
-// Contato do piloto: VITE_PILOT_EMAIL, senão o e-mail de contato do site.
+// Contato: VITE_PILOT_EMAIL, senão o e-mail de contato do site.
 const PILOT_EMAIL = (import.meta.env.VITE_PILOT_EMAIL || '').trim() || CONTACT_EMAIL
 
+// Aluguel de R$ 2.000,00; chaves em 14/04, 13 dias devidos de abril (30 dias).
+// 6.000,00 + 382,40 − 866,67 − 285,00 − 420,00 = 4.810,73.
 const EXAMPLE = {
-  principal: 'R$ 10.000,00',
-  installments: 24,
-  contractRate: 9.8,
-  averageRate: 5.4,
-  contractedPayment: 'R$ 1.096,27',
-  recalculatedPayment: 'R$ 753,16',
-  paidInstallments: 12,
-  gapPerInstallment: 'R$ 343,11',
-  excessInterest: 'R$ 4.117,32',
-  fees: [
-    { name: 'Tarifa de abertura de crédito (TAC)', reason: 'sem previsão regulatória', value: 'R$ 450,00' },
-    { name: 'Seguro prestamista', reason: 'sem contratação expressa', value: 'R$ 610,00' }
+  credits: [
+    { name: 'Caução em dinheiro', reason: 'depósito original', value: 'R$ 6.000,00' },
+    { name: 'Rendimentos da caução', reason: 'extrato da poupança', value: 'R$ 382,40' }
   ],
-  feesTotal: 'R$ 1.060,00',
-  proposalTotal: 'R$ 5.177,32',
-  // O mesmo caso numa sentença de procedência: tarifas em dobro + juros acima da
-  // média (R$ 6.237,32), mais honorários de 10% a 20% sobre essa condenação.
-  court: {
-    doubledFees: 'R$\u00a02.120,00',
-    attorneyMin: 'R$\u00a0623,73',
-    attorneyMax: 'R$\u00a01.247,46',
-    totalMin: 'R$\u00a06.861,05',
-    totalMax: 'R$\u00a07.484,78',
-    savingMin: 'R$\u00a01.683,73',
-    savingMax: 'R$\u00a02.307,46'
-  }
+  creditsTotal: 'R$ 6.382,40',
+  debits: [
+    { name: 'Aluguel de abril', reason: 'R$ 2.000,00 × 13 ÷ 30 dias, até a entrega das chaves', value: 'R$ 866,67' },
+    { name: 'Condomínio', reason: 'cota ordinária comprovada', value: 'R$ 285,00' },
+    { name: 'Reparo da porta', reason: 'ausente na vistoria de entrada, registrado na de saída', value: 'R$ 420,00' }
+  ],
+  debitsTotal: 'R$ 1.571,67',
+  balance: 'R$ 4.810,73',
+  contestedBalance: 'R$ 5.230,73'
 }
 
-// O que o banco ou escritório ganha. Cada frase tem lastro no procedimento.
-const PAYER_GAINS = [
+// Justiça × Valinor. Só fatos gerais; sem estatística que a página não cite.
+const COMPARISON = [
   {
-    icon: TrendingDown,
-    title: 'Menos que o risco da sentença',
-    text: 'O acordo segue o cálculo objetivo: contrato, extrato e taxa média. Sem sentença, não há condenação em honorários de sucumbência, e as custas remanescentes ficam dispensadas (CPC, art. 90, §3º).'
+    topic: 'Até uma proposta',
+    court: 'A audiência de conciliação do Juizado pode levar meses para acontecer.',
+    valinor: 'A proposta sai minutos depois das provas. O caso fecha em dias.'
   },
   {
-    icon: Clock,
-    title: 'Em dias, não no fim do processo',
-    text: 'A proposta sai em minutos, antes da ação ou com ela em curso. Homologado, o acordo extingue o processo com resolução de mérito.'
+    topic: 'Custo',
+    court: 'No Juizado, sem custas no primeiro grau; quem contrata advogado paga honorários, e o recurso exige preparo (Lei 9.099/95, art. 54). Na Justiça comum, há custas desde o início.',
+    valinor: 'Sem custas judiciais, sem advogado obrigatório e sem deslocamento.'
   },
   {
-    icon: Calculator,
-    title: 'Valor conhecido antes de aceitar',
-    text: 'Cada linha mostra a regra aplicada e o documento de origem. O jurídico confere a conta antes de decidir e sabe quanto provisionar.'
+    topic: 'Presença',
+    court: 'Audiência marcada pelo cartório, em horário comercial.',
+    valinor: 'Online, cada parte no seu tempo, dentro dos prazos do caso.'
   },
   {
-    icon: ShieldCheck,
-    title: 'Registro que se sustenta',
-    text: 'Mesmas regras para os dois lados, contraditório e auto assinado. Cada acordo deixa a trilha completa para compliance e auditoria interna.'
-  }
-]
-
-const PAYER_QUESTIONS = [
-  {
-    question: 'Quem decide?',
-    answer: 'A IA propõe o acordo e, se ele não sair, elabora a decisão. Um segundo modelo, independente do primeiro, revisa cada decisão; sem essa independência, não há decisão de mérito. Sentença arbitral só existe se as duas partes escolherem a arbitragem e um árbitro pessoa física a adotar e assinar.'
+    topic: 'Organização',
+    court: 'Cada parte junta o que tem, quando pode.',
+    valinor: 'Roteiro do que anexar, contraditório documento a documento e conta linha a linha.'
   },
   {
-    question: 'E se o cálculo estiver errado?',
-    answer: 'A conta é feita por um módulo determinístico, não pela IA. Cada dado aponta para o trecho do documento de onde veio, e o servidor confere se esse trecho existe. Se a decisão divergir da memória de cálculo, prevalece a memória. Há recurso automático e, na dúvida, o sistema se abstém.'
-  },
-  {
-    question: 'E os dados dos clientes?',
-    answer: 'Tratamento nos termos da LGPD, com política de privacidade publicada. Cada documento é registrado por hash e só conta depois de visto pela outra parte.'
+    topic: 'Sem acordo',
+    court: 'Sem acordo na conciliação, o processo segue para instrução e sentença.',
+    valinor: 'Auto de encerramento pronto para anexar à ação, com provas, versões e cálculo.'
   }
 ]
 
 const HOW_STEPS = [
   {
-    title: 'As duas partes aderem',
-    text: 'Antes do processo ou com ele em curso. Mesmas regras para os dois lados.',
+    title: 'Locador e locatário aderem',
+    text: 'Participar não obriga ninguém a aceitar a proposta. As regras são as mesmas para os dois.',
     time: '~10 min por parte'
   },
   {
     title: 'Provas com contraditório',
-    text: 'Cada documento é visto e respondido pela outra parte antes de contar.',
+    text: 'Contrato, vistorias de entrada e saída, extrato da caução e comprovantes. Cada documento é visto e respondido pela outra parte.',
     time: '1 a 3 dias'
   },
   {
-    title: 'Acordo primeiro',
-    text: 'A IA propõe o acordo, com o cálculo à vista. Cada parte aceita, recusa ou ajusta.',
+    title: 'Proposta de acerto',
+    text: 'A IA identifica cada lançamento e cita o documento; a conta é feita por um módulo determinístico. Cada parte aceita, recusa ou contesta a linha.',
     time: 'minutos para a proposta'
   },
   {
-    title: 'Sem acordo, a IA arbitra',
-    text: 'Decisão com provas citadas e cálculos visíveis, auditada por um segundo modelo. Só vincula se as duas partes escolheram a arbitragem.',
-    time: 'até 2 dias, com o árbitro'
+    title: 'Sem acordo, sugestão ou abstenção',
+    text: 'A IA pode sugerir uma solução fundamentada, que não obriga ninguém, ou se abster quando falta prova.',
+    time: 'até 2 dias'
   },
   {
     title: 'Auto que encerra',
-    text: 'Documento assinado que diz o que é e o que faz: acordo, sentença arbitral ou decisão não vinculante.',
+    text: 'Termo de acordo, se as duas partes aceitarem a mesma versão. Sem acordo, o auto vai pronto para a Justiça.',
     time: 'na hora'
   }
 ]
 
+// O que o auto leva para a Justiça quando não há acordo (seções do documento).
+const RECORD_CONTENTS = [
+  'Qualificação das partes e objeto da disputa',
+  'Todos os documentos, com registro de integridade (hash)',
+  'As respostas de cada parte a cada documento',
+  'As tentativas de acordo e as propostas recusadas',
+  'A conta linha a linha, com fonte e fórmula de cada valor',
+  'O que ficou pendente ou contestado, e por quê'
+]
+
 const LEGAL_POINTS = [
   {
-    icon: Scale,
-    title: 'Lei de Arbitragem (9.307/96)',
-    text: 'Árbitro pessoa física, capaz e de confiança das partes, que assina a sentença (arts. 13 e 26). A IA elabora; quem adota e assina é ele.'
-  },
-  {
     icon: Handshake,
-    title: 'Adesão voluntária, depois do conflito',
-    text: 'Em relação de consumo, a arbitragem só vale se o consumidor a escolher depois que o conflito surgiu (art. 4º, §2º; CDC, art. 51, VII). Nunca por cláusula de contrato.'
+    title: 'Acordo é transação',
+    text: 'Aceita a mesma versão pelas duas partes, vale como transação (CC, art. 840) e pode ser homologada pelo juiz (CPC, art. 725, VIII).'
   },
   {
-    icon: Gavel,
-    title: 'Sentença arbitral é título executivo',
-    text: 'Assinada pelo árbitro, tem os efeitos de uma sentença judicial (art. 31) e é título executivo judicial (CPC, art. 515, VII).'
+    icon: Scale,
+    title: 'Sugestão não obriga',
+    text: 'Sem acordo, a sugestão da IA é só uma referência fundamentada. Este procedimento não oferece arbitragem nem impede ninguém de ir à Justiça.'
+  },
+  {
+    icon: FileText,
+    title: 'Lei do Inquilinato',
+    text: 'Caução e rendimentos (art. 38), multa proporcional (art. 4º) e deveres de locador e locatário (arts. 22 e 23) orientam cada linha.'
   },
   {
     icon: FileCheck2,
-    title: 'Acordo com homologação',
-    text: 'O acordo é transação (CC, art. 840) e pode ser homologado pelo juiz (CPC, arts. 515, III, e 725, VIII).'
+    title: 'Pronto para o Juizado',
+    text: 'Causas até 40 salários mínimos podem ir ao Juizado Especial, e até 20 sem advogado (Lei 9.099/95, arts. 3º e 9º). O auto entra como prova.'
   }
 ]
 
 const SCOPE_CATEGORIES = [
-  'Cobrança ou desconto não reconhecido',
-  'Tarifas bancárias',
-  'Juros e encargos',
-  'Consignado não reconhecido',
-  'Operação contestada por fraude de terceiro',
-  'Restituição simples ou em dobro'
+  'Devolução da caução em dinheiro e rendimentos',
+  'Reparos: vistoria de entrada × vistoria de saída',
+  'Multa proporcional por saída antecipada',
+  'Aluguel, condomínio e contas finais',
+  'IPTU e encargos conforme o contrato'
 ]
 
 const SCOPE_EXCLUDED = [
-  'Autenticidade que dependa de perícia',
-  'Superendividamento (Lei 14.181/2021)',
-  'Dano moral sem parâmetro fixado pelas partes',
-  'Financiamento imobiliário',
+  'Despejo, posse ou cobrança forçada',
   'Tutela de urgência',
-  'Matéria suspensa por repetitivo ou IRDR',
-  'Ação coletiva e direito indisponível',
-  'Valor acima do limite fixado na matéria'
+  'Locação comercial ou por temporada',
+  'Litígio com imobiliária, fiador ou seguradora',
+  'Dano moral',
+  'Questão que dependa de perícia'
 ]
 
 const PRINCIPLES = [
-  { title: 'Acordo antes de decisão', text: 'A IA propõe o acordo primeiro.' },
-  { title: 'Transparência total', text: 'Provas, regras e cálculos visíveis.' },
-  { title: 'Adesão voluntária', text: 'Arbitragem só se as duas partes escolherem.' },
-  { title: 'Abstenção na dúvida', text: 'Sem base segura, o sistema não decide.' }
+  { title: 'Acordo antes de tudo', text: 'Só vale se os dois aceitarem a mesma versão.' },
+  { title: 'Conta à vista', text: 'Cada valor com documento e fórmula.' },
+  { title: 'Ninguém é obrigado', text: 'Sem arbitragem; a Justiça segue aberta.' },
+  { title: 'Abstenção na dúvida', text: 'Sem prova, o saldo fica em aberto.' }
 ]
 
 const HERO_FACTS = [
-  { value: '5', label: 'etapas, com o tempo de cada uma' },
-  { value: '2', label: 'momentos: antes ou durante o processo' },
-  { value: 'R$ 0', label: 'para o autor' },
-  { value: '1', label: 'auto assinado ao final' }
+  { value: 'Dias', label: 'em vez de meses até uma proposta' },
+  { value: '0', label: 'audiências e deslocamentos' },
+  { value: '2', label: 'aceites para virar acordo' },
+  { value: '1', label: 'auto pronto para a Justiça, se não houver acordo' }
 ]
 
-export default function Landing({ onStart, onLead }) {
-  const pilotHref = `mailto:${PILOT_EMAIL}?subject=${encodeURIComponent('Piloto Valinor')}&body=${encodeURIComponent('Olá! Quero testar a Valinor com os meus processos.')}`
+export default function Landing({ onStart }) {
+  const mailHref = `mailto:${PILOT_EMAIL}?subject=${encodeURIComponent('Acerto de locação na Valinor')}`
 
   return (
     <div className="landing">
-      <Hero onStart={onStart} onLead={onLead} />
+      <Hero onStart={onStart} />
+      <Comparison />
       <ExampleCalc />
-      <PayerGains />
       <HowItWorks />
-      <Pathways />
+      <CourtReady />
       <LegalSecurity />
       <ScopeCompare />
-      <Cost />
       <Principles />
-      <PilotBand href={pilotHref} onLead={onLead} />
+      <ClosingBand mailHref={mailHref} onStart={onStart} />
     </div>
   )
 }
 
-function Hero({ onStart, onLead }) {
+function Hero({ onStart }) {
   return (
     <section className="intro" aria-labelledby="landing-title">
       <div className="intro-copy">
-        <span className="eyebrow">Fora da Justiça, com as contas à vista</span>
-        <h1 id="landing-title">Acordos e arbitragem em disputas bancárias, <em>em dias</em>, com o cálculo à vista</h1>
+        <span className="eyebrow">Acerto de saída de locação residencial</span>
+        <h1 id="landing-title">Caução, reparos e contas finais acertados <em>em dias</em>, sem processo</h1>
         <p>
-          Primeiro a Valinor propõe o acordo. Sem acordo, a IA arbitra, com o raciocínio e
-          os cálculos visíveis para os dois lados.
+          Locador e locatário apresentam provas pelas mesmas regras e recebem a mesma conta,
+          linha a linha. Se não houver acordo, cada um sai com um auto pronto para a Justiça.
         </p>
         <div className="intro-actions">
-          <button type="button" className="button gold" onClick={onLead}>
-            Sou banco ou escritório <ArrowRight size={17} />
+          <button type="button" className="button gold" onClick={onStart}>
+            Abrir um acerto <ArrowRight size={17} />
           </button>
-          <button type="button" className="button ghost-light" onClick={onStart}>
-            Sou parte ou advogado do autor
-          </button>
+          <a className="button ghost-light" href="#comparacao">
+            Comparar com a Justiça
+          </a>
         </div>
       </div>
       <aside className="intro-art" aria-hidden="true"><HeroArt /></aside>
@@ -232,136 +214,89 @@ function Hero({ onStart, onLead }) {
   )
 }
 
-function ExampleCalc() {
-  const e = EXAMPLE
-  const barWidth = Math.round((e.averageRate / e.contractRate) * 100)
-  const above = Math.round((e.contractRate / e.averageRate - 1) * 100)
-  const pct = (n) => `${String(n.toFixed(2)).replace('.', ',')}%`
+function Comparison() {
   return (
-    <section className="lp-section" id="exemplo" aria-labelledby="example-title">
+    <section className="lp-section" id="comparacao" aria-labelledby="compare-title">
       <div className="value-heading">
-        <span className="section-label">O cálculo à vista</span>
-        <h2 id="example-title">Um caso de exemplo, com cada número no lugar.</h2>
+        <span className="section-label">Mais rápido e mais barato</span>
+        <h2 id="compare-title">O mesmo acerto, pela Justiça ou pela Valinor.</h2>
       </div>
-      <article className="calc-card">
-        <header className="calc-banner">
-          <span className="calc-badge">Exemplo fictício</span>
-          <span>
-            Empréstimo pessoal inventado para mostrar o formato. Não é um caso real nem a taxa
-            real do BACEN.
-          </span>
-        </header>
-        <div className="calc-grid">
-          <section className="calc-col" aria-labelledby="calc-rate">
-            <h3 id="calc-rate">Taxa do contrato × taxa média do BACEN</h3>
-            <div className="rate-bars">
-              <div className="rate-row">
-                <span>Contrato</span>
-                <div className="rate-track"><i className="rate-fill contract" style={{ width: '100%' }} /></div>
-                <strong>{pct(e.contractRate)} a.m.</strong>
-              </div>
-              <div className="rate-row">
-                <span>Média BACEN</span>
-                <div className="rate-track"><i className="rate-fill average" style={{ width: `${barWidth}%` }} /></div>
-                <strong>{pct(e.averageRate)} a.m.</strong>
-              </div>
-            </div>
-            <p className="calc-flag">{above}% acima da média</p>
-            <p className="calc-note">
-              {e.principal} em {e.installments} parcelas. Parcela contratada {e.contractedPayment};
-              à taxa média, {e.recalculatedPayment}.
-            </p>
-          </section>
-
-          <section className="calc-col" aria-labelledby="calc-fees">
-            <h3 id="calc-fees">Tarifas questionadas</h3>
-            <ul className="fee-list">
-              {e.fees.map((fee) => (
-                <li key={fee.name}>
-                  <span><strong>{fee.name}</strong><small>{fee.reason}</small></span>
-                  <b>{fee.value}</b>
-                </li>
-              ))}
-            </ul>
-            <p className="calc-sum"><span>Total das tarifas</span><b>{e.feesTotal}</b></p>
-          </section>
-
-          <section className="calc-col calc-proposal" aria-labelledby="calc-proposal">
-            <h3 id="calc-proposal">Proposta de acordo</h3>
-            <dl className="proposal-lines">
-              <div><dt>Tarifas a restituir</dt><dd>{e.feesTotal}</dd></div>
-              <div>
-                <dt>Juros acima da média, nas {e.paidInstallments} parcelas pagas ({e.paidInstallments} × {e.gapPerInstallment})</dt>
-                <dd>{e.excessInterest}</dd>
-              </div>
-            </dl>
-            <p className="proposal-total"><span>Restituição proposta</span><b>{e.proposalTotal}</b></p>
-            <p className="calc-note">Parcelas restantes recalculadas para {e.recalculatedPayment}.</p>
-          </section>
+      <div className="compare-table" role="table" aria-label="Justiça comparada à Valinor">
+        <div className="compare-row compare-head" role="row">
+          <span role="columnheader" />
+          <span role="columnheader">Pela Justiça</span>
+          <span role="columnheader">Pela Valinor</span>
         </div>
-        <section className="calc-court" aria-labelledby="calc-court">
-          <div>
-            <h3 id="calc-court">O mesmo caso, na Justiça</h3>
-            <dl className="proposal-lines">
-              <div>
-                <dt>Tarifas, se reconhecida a devolução em dobro (CDC, art. 42, parágrafo único)</dt>
-                <dd>{e.court.doubledFees}</dd>
-              </div>
-              <div><dt>Juros acima da média</dt><dd>{e.excessInterest}</dd></div>
-              <div>
-                <dt>Honorários de sucumbência, de 10% a 20% da condenação (CPC, art. 85, §2º)</dt>
-                <dd>{e.court.attorneyMin} a {e.court.attorneyMax}</dd>
-              </div>
-            </dl>
+        {COMPARISON.map((row) => (
+          <div className="compare-row" role="row" key={row.topic}>
+            <strong role="rowheader">{row.topic}</strong>
+            <span role="cell">{row.court}</span>
+            <span role="cell" className="compare-valinor">{row.valinor}</span>
           </div>
-          <div className="court-side">
-            <p className="proposal-total">
-              <span>Risco na sentença</span>
-              <b>{e.court.totalMin} a {e.court.totalMax}</b>
-            </p>
-            <p className="calc-note">
-              Antes de correção, juros de mora, custas e eventual dano moral, e só ao fim do processo.
-            </p>
-          </div>
-        </section>
-        <p className="calc-both">
-          Com o acordo, o autor recebe em dias e sem custo. O banco paga de {e.court.savingMin} a{' '}
-          {e.court.savingMax} a menos do que arriscaria na sentença e encerra o caso.
-        </p>
-        <footer className="calc-foot">
-          Em um caso real, cada número aponta para o documento de origem e para a fórmula usada.
-          Quem não concordar pode ajustar a proposta, escolher a arbitragem (se as duas partes
-          quiserem) ou seguir pela Justiça.
-        </footer>
-      </article>
+        ))}
+      </div>
+      <p className="how-caption">
+        Preço do procedimento por caso: {PRICE_PER_CASE || 'sob consulta durante o piloto'}.
+      </p>
     </section>
   )
 }
 
-function PayerGains() {
+function ExampleCalc() {
+  const e = EXAMPLE
   return (
-    <section className="lp-section" id="banco" aria-labelledby="payer-title">
+    <section className="lp-section" id="exemplo" aria-labelledby="example-title">
       <div className="value-heading">
-        <span className="section-label">Para o banco ou escritório</span>
-        <h2 id="payer-title">Menos que o risco da sentença, em dias, com registro completo.</h2>
+        <span className="section-label">A conta à vista</span>
+        <h2 id="example-title">Um acerto de saída, com cada número no lugar.</h2>
       </div>
-      <ul className="legal-grid">
-        {PAYER_GAINS.map(({ icon: Icon, title, text }) => (
-          <li key={title}>
-            <span className="path-icon"><Icon size={20} /></span>
-            <strong>{title}</strong>
-            <p>{text}</p>
-          </li>
-        ))}
-      </ul>
-      <dl className="payer-faq">
-        {PAYER_QUESTIONS.map((item) => (
-          <div key={item.question}>
-            <dt>{item.question}</dt>
-            <dd>{item.answer}</dd>
-          </div>
-        ))}
-      </dl>
+      <article className="calc-card">
+        <header className="calc-banner">
+          <span className="calc-badge">Exemplo fictício</span>
+          <span>Locação inventada para mostrar o formato. Não é um caso real.</span>
+        </header>
+        <div className="calc-grid">
+          <section className="calc-col" aria-labelledby="calc-credits">
+            <h3 id="calc-credits">A favor do locatário</h3>
+            <ul className="fee-list">
+              {e.credits.map((item) => (
+                <li key={item.name}>
+                  <span><strong>{item.name}</strong><small>{item.reason}</small></span>
+                  <b>{item.value}</b>
+                </li>
+              ))}
+            </ul>
+            <p className="calc-sum"><span>Créditos</span><b>{e.creditsTotal}</b></p>
+          </section>
+
+          <section className="calc-col" aria-labelledby="calc-debits">
+            <h3 id="calc-debits">A favor do locador</h3>
+            <ul className="fee-list">
+              {e.debits.map((item) => (
+                <li key={item.name}>
+                  <span><strong>{item.name}</strong><small>{item.reason}</small></span>
+                  <b>{item.value}</b>
+                </li>
+              ))}
+            </ul>
+            <p className="calc-sum"><span>Débitos</span><b>{e.debitsTotal}</b></p>
+          </section>
+
+          <section className="calc-col calc-proposal" aria-labelledby="calc-proposal">
+            <h3 id="calc-proposal">Proposta de acerto</h3>
+            <p className="proposal-total"><span>O locador devolve</span><b>{e.balance}</b></p>
+            <p className="calc-note">
+              Com compensação expressamente acordada no contrato. Se o locatário mostrar que o
+              defeito da porta já constava da vistoria de entrada, o reparo sai da conta e o saldo
+              vira {e.contestedBalance}; enquanto faltar prova, ele fica em aberto.
+            </p>
+          </section>
+        </div>
+        <footer className="calc-foot">
+          Em um caso real, cada linha aponta para o trecho do documento de origem e para a fórmula
+          usada. Quem discordar contesta a linha; sem acordo, a conta e as versões vão no auto.
+        </footer>
+      </article>
     </section>
   )
 }
@@ -370,7 +305,7 @@ function HowItWorks() {
   return (
     <section className="lp-section" id="como" aria-labelledby="how-title">
       <div className="value-heading">
-        <span className="section-label">Como funciona</span>
+        <span className="section-label">Coordenação estruturada</span>
         <h2 id="how-title">Cinco etapas, as mesmas regras para os dois lados.</h2>
       </div>
       <ol className="how-steps">
@@ -390,38 +325,31 @@ function HowItWorks() {
   )
 }
 
-function Pathways() {
+function CourtReady() {
   return (
-    <section className="lp-section" id="vias" aria-labelledby="paths-title">
+    <section className="lp-section" id="justica" aria-labelledby="court-title">
       <div className="value-heading">
-        <span className="section-label">Antes do processo ou no lugar dele</span>
-        <h2 id="paths-title">O acordo é homologado em juízo. Sem acordo, o processo continua.</h2>
+        <span className="section-label">Se não houver acordo</span>
+        <h2 id="court-title">Ninguém começa do zero na Justiça.</h2>
       </div>
       <div className="path-grid">
         <article className="path-card">
           <span className="path-icon"><Handshake size={22} /></span>
-          <h3>Acordo homologado</h3>
+          <h3>Com acordo, termo de acordo</h3>
           <p>
-            Com processo em andamento, o acordo é juntado aos autos e o juiz o homologa: o processo
-            se extingue com resolução de mérito (CPC, art. 487, III, b), e as custas remanescentes
-            ficam dispensadas se o acordo vier antes da sentença (art. 90, §3º).
+            Quando locador e locatário aceitam a mesma versão, o auto vira termo de acordo, com a
+            conta e as provas anexas. Ele vale como transação e pode ser homologado pelo juiz.
           </p>
-          <p>
-            Sem processo, o conflito nem vira ação. O acordo vale como transação e também pode ser
-            homologado (CPC, art. 725, VIII).
-          </p>
+          <p>A Valinor não movimenta dinheiro: o pagamento segue o que as partes aceitaram.</p>
         </article>
         <article className="path-card">
-          <span className="path-icon"><Scale size={22} /></span>
-          <h3>Sem acordo, o processo que já existe</h3>
-          <p>
-            Ninguém perde o caminho da Justiça. Sem acordo, as partes seguem no processo já
-            ajuizado, que retoma o curso, ou levam o conflito à Justiça se ainda não há ação.
-          </p>
-          <p>
-            Quem optar pela via judicial recebe um auto de encerramento com o histórico completo,
-            para juntar à petição.
-          </p>
+          <span className="path-icon"><FileText size={22} /></span>
+          <h3>Sem acordo, auto para a ação</h3>
+          <ul className="record-list">
+            {RECORD_CONTENTS.map((item) => (
+              <li key={item}><Check size={16} aria-hidden="true" />{item}</li>
+            ))}
+          </ul>
         </article>
       </div>
     </section>
@@ -455,8 +383,8 @@ function ScopeCompare() {
         <span className="section-label">Escopo</span>
         <h2 id="scope-title">Quando não há base segura, o sistema não decide.</h2>
         <p>
-          Abster-se é uma garantia para os dois lados: matéria fora do escopo encerra como
-          inadmissível, sem decisão de mérito, e o conflito segue pela via que as partes escolherem.
+          Matéria fora do escopo encerra sem decisão de mérito, e o conflito segue pela via que as
+          partes escolherem.
         </p>
       </div>
       <div className="scope-compare">
@@ -466,7 +394,7 @@ function ScopeCompare() {
             <span>O que a Valinor trata</span>
             <span className="scope-meta">{SCOPE_CATEGORIES.length} temas</span>
           </h3>
-          <p className="scope-lead">Primeiro setor: disputas bancárias de massa, que se resolvem com contrato, extrato e regra objetiva.</p>
+          <p className="scope-lead">Encerramento de locação residencial, entre locador e locatário, depois da entrega das chaves.</p>
           <ul>
             {SCOPE_CATEGORIES.map((item) => (
               <li key={item}><Check size={16} aria-hidden="true" />{item}</li>
@@ -486,29 +414,6 @@ function ScopeCompare() {
             ))}
           </ul>
         </div>
-      </div>
-    </section>
-  )
-}
-
-function Cost() {
-  return (
-    <section className="lp-section" id="custo" aria-labelledby="cost-title">
-      <div className="value-heading">
-        <span className="section-label">Custo</span>
-        <h2 id="cost-title">Quem paga, e quando.</h2>
-      </div>
-      <div className="cost-grid">
-        <article className="cost-card">
-          <span className="cost-who">Autor</span>
-          <strong className="cost-value">R$ 0</strong>
-          <p>O autor não paga.</p>
-        </article>
-        <article className="cost-card cost-main">
-          <span className="cost-who">Banco ou escritório</span>
-          <strong className="cost-value">{PRICE_PER_RESOLVED_CASE || 'Sob consulta'}</strong>
-          <p>O banco ou escritório paga por caso resolvido.</p>
-        </article>
       </div>
     </section>
   )
@@ -534,22 +439,22 @@ function Principles() {
   )
 }
 
-function PilotBand({ href, onLead }) {
+function ClosingBand({ mailHref, onStart }) {
   return (
-    <section className="closing-band" id="piloto" aria-labelledby="pilot-title">
+    <section className="closing-band" id="comecar" aria-labelledby="closing-title">
       <div>
-        <h2 id="pilot-title">Quer testar com a sua carteira?</h2>
+        <h2 id="closing-title">Tem um acerto de saída para resolver?</h2>
         <p>
-          Escolha um lote de disputas bancárias. Medimos com você custo por caso, prazo e taxa
-          de acordo, comparados ao histórico do seu contencioso.
+          Abra o caso e convide a outra parte. Vocês veem a mesma conta antes de decidir, e ninguém
+          é obrigado a aceitar.
         </p>
       </div>
       <div className="pilot-actions">
-        <button type="button" className="button gold" onClick={onLead}>
-          <ArrowRight size={17} /> Falar sobre o piloto
+        <button type="button" className="button gold" onClick={onStart}>
+          <ArrowRight size={17} /> Abrir um acerto
         </button>
-        <a className="pilot-mail" href={href}>
-          <Mail size={15} /> ou escreva para {PILOT_EMAIL}
+        <a className="pilot-mail" href={mailHref}>
+          <Mail size={15} /> Dúvidas? Escreva para {PILOT_EMAIL}
         </a>
       </div>
     </section>
