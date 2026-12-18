@@ -1,12 +1,16 @@
 import { HeroArt } from './ValinorMark.jsx'
 import {
   ArrowRight,
+  Calculator,
   Check,
+  Clock,
   FileCheck2,
   Gavel,
   Handshake,
   Mail,
   Scale,
+  ShieldCheck,
+  TrendingDown,
   X
 } from 'lucide-react'
 import { CONTACT_EMAIL } from './shared.js'
@@ -39,8 +43,58 @@ const EXAMPLE = {
     { name: 'Seguro prestamista', reason: 'sem contratação expressa', value: 'R$ 610,00' }
   ],
   feesTotal: 'R$ 1.060,00',
-  proposalTotal: 'R$ 5.177,32'
+  proposalTotal: 'R$ 5.177,32',
+  // O mesmo caso numa sentença de procedência: tarifas em dobro + juros acima da
+  // média (R$ 6.237,32), mais honorários de 10% a 20% sobre essa condenação.
+  court: {
+    doubledFees: 'R$\u00a02.120,00',
+    attorneyMin: 'R$\u00a0623,73',
+    attorneyMax: 'R$\u00a01.247,46',
+    totalMin: 'R$\u00a06.861,05',
+    totalMax: 'R$\u00a07.484,78',
+    savingMin: 'R$\u00a01.683,73',
+    savingMax: 'R$\u00a02.307,46'
+  }
 }
+
+// O que o banco ou escritório ganha. Cada frase tem lastro no procedimento.
+const PAYER_GAINS = [
+  {
+    icon: TrendingDown,
+    title: 'Menos que o risco da sentença',
+    text: 'O acordo segue o cálculo objetivo: contrato, extrato e taxa média. Sem sentença, não há condenação em honorários de sucumbência, e as custas remanescentes ficam dispensadas (CPC, art. 90, §3º).'
+  },
+  {
+    icon: Clock,
+    title: 'Em dias, não no fim do processo',
+    text: 'A proposta sai em minutos, antes da ação ou com ela em curso. Homologado, o acordo extingue o processo com resolução de mérito.'
+  },
+  {
+    icon: Calculator,
+    title: 'Valor conhecido antes de aceitar',
+    text: 'Cada linha mostra a regra aplicada e o documento de origem. O jurídico confere a conta antes de decidir e sabe quanto provisionar.'
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Registro que se sustenta',
+    text: 'Mesmas regras para os dois lados, contraditório e auto assinado. Cada acordo deixa a trilha completa para compliance e auditoria interna.'
+  }
+]
+
+const PAYER_QUESTIONS = [
+  {
+    question: 'Quem decide?',
+    answer: 'A IA propõe o acordo e, se ele não sair, elabora a decisão. Um segundo modelo, independente do primeiro, revisa cada decisão; sem essa independência, não há decisão de mérito. Sentença arbitral só existe se as duas partes escolherem a arbitragem e um árbitro pessoa física a adotar e assinar.'
+  },
+  {
+    question: 'E se o cálculo estiver errado?',
+    answer: 'O servidor confere cada número com o documento citado. Divergência invalida a decisão, há recurso automático e, na dúvida, o sistema se abstém em vez de decidir.'
+  },
+  {
+    question: 'E os dados dos clientes?',
+    answer: 'Tratamento nos termos da LGPD, com política de privacidade publicada. Cada documento é registrado por hash e só conta depois de visto pela outra parte.'
+  }
+]
 
 const HOW_STEPS = [
   {
@@ -134,6 +188,7 @@ export default function Landing({ onStart, onLead }) {
     <div className="landing">
       <Hero onStart={onStart} onLead={onLead} />
       <ExampleCalc />
+      <PayerGains />
       <HowItWorks />
       <Pathways />
       <LegalSecurity />
@@ -244,12 +299,69 @@ function ExampleCalc() {
             <p className="calc-note">Parcelas restantes recalculadas para {e.recalculatedPayment}.</p>
           </section>
         </div>
+        <section className="calc-court" aria-labelledby="calc-court">
+          <div>
+            <h3 id="calc-court">O mesmo caso, na Justiça</h3>
+            <dl className="proposal-lines">
+              <div>
+                <dt>Tarifas, se reconhecida a devolução em dobro (CDC, art. 42, parágrafo único)</dt>
+                <dd>{e.court.doubledFees}</dd>
+              </div>
+              <div><dt>Juros acima da média</dt><dd>{e.excessInterest}</dd></div>
+              <div>
+                <dt>Honorários de sucumbência, de 10% a 20% da condenação (CPC, art. 85, §2º)</dt>
+                <dd>{e.court.attorneyMin} a {e.court.attorneyMax}</dd>
+              </div>
+            </dl>
+          </div>
+          <div className="court-side">
+            <p className="proposal-total">
+              <span>Risco na sentença</span>
+              <b>{e.court.totalMin} a {e.court.totalMax}</b>
+            </p>
+            <p className="calc-note">
+              Antes de correção, juros de mora, custas e eventual dano moral, e só ao fim do processo.
+            </p>
+          </div>
+        </section>
+        <p className="calc-both">
+          Com o acordo, o autor recebe em dias e sem custo. O banco paga de {e.court.savingMin} a{' '}
+          {e.court.savingMax} a menos do que arriscaria na sentença e encerra o caso.
+        </p>
         <footer className="calc-foot">
           Em um caso real, cada número aponta para o documento de origem e para a fórmula usada.
           Quem não concordar pode ajustar a proposta, escolher a arbitragem (se as duas partes
           quiserem) ou seguir pela Justiça.
         </footer>
       </article>
+    </section>
+  )
+}
+
+function PayerGains() {
+  return (
+    <section className="lp-section" id="banco" aria-labelledby="payer-title">
+      <div className="value-heading">
+        <span className="section-label">Para o banco ou escritório</span>
+        <h2 id="payer-title">Menos que o risco da sentença, em dias, com registro completo.</h2>
+      </div>
+      <ul className="legal-grid">
+        {PAYER_GAINS.map(({ icon: Icon, title, text }) => (
+          <li key={title}>
+            <span className="path-icon"><Icon size={20} /></span>
+            <strong>{title}</strong>
+            <p>{text}</p>
+          </li>
+        ))}
+      </ul>
+      <dl className="payer-faq">
+        {PAYER_QUESTIONS.map((item) => (
+          <div key={item.question}>
+            <dt>{item.question}</dt>
+            <dd>{item.answer}</dd>
+          </div>
+        ))}
+      </dl>
     </section>
   )
 }
@@ -426,10 +538,10 @@ function PilotBand({ href, onLead }) {
   return (
     <section className="closing-band" id="piloto" aria-labelledby="pilot-title">
       <div>
-        <h2 id="pilot-title">Quer testar com seus processos?</h2>
+        <h2 id="pilot-title">Quer testar com a sua carteira?</h2>
         <p>
-          Fale com a gente sobre um piloto com a sua carteira. Cada caso sai com o cálculo à
-          vista e um auto que diz o que é e o que faz.
+          Escolha um lote de disputas bancárias. Medimos com você custo por caso, prazo e taxa
+          de acordo, comparados ao histórico do seu contencioso.
         </p>
       </div>
       <div className="pilot-actions">

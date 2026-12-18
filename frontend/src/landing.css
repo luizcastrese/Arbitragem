@@ -216,3 +216,17 @@
   .proposal-lines div { flex-direction: column; gap: 2px; }
   .fee-list li { flex-wrap: wrap; }
 }
+
+/* O mesmo caso na Justiça: linha inteira abaixo das três colunas do exemplo. */
+.calc-court { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 32px; align-items: end; padding: 28px; border-top: 1px solid var(--line); }
+.calc-court h3 { margin: 0 0 18px; color: var(--danger); font-size: 12px; font-weight: 700; letter-spacing: .14em; line-height: 1.4; text-transform: uppercase; }
+.court-side .proposal-total b { color: var(--danger); font-size: clamp(26px, 2.6vw, 34px); }
+.calc-both { margin: 0; padding: 18px 28px; color: var(--ink); background: var(--green-50); border-top: 1px solid var(--line); font-weight: 600; line-height: 1.55; }
+.payer-faq { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; margin: 36px 0 0; padding-top: 28px; border-top: 1px solid var(--line); }
+.payer-faq dt { margin-bottom: 8px; font-family: var(--font-display); font-size: 19px; font-weight: 500; }
+.payer-faq dd { margin: 0; color: var(--muted); line-height: 1.6; }
+@media (max-width: 860px) {
+  .calc-court, .payer-faq { grid-template-columns: 1fr; }
+  .calc-court { gap: 18px; padding: 22px; }
+  .calc-both { padding: 16px 22px; }
+}
