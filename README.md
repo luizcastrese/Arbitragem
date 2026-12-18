@@ -1,20 +1,36 @@
 # Valinor
 
 **Missão: tirar conflitos da Justiça.** A Valinor é uma alternativa mais
-barata e mais rápida ao processo judicial. Primeiro ela propõe o acordo. Se o
-acordo não sair, a IA arbitra, sempre com o raciocínio e os cálculos visíveis.
+barata e mais rápida ao processo judicial para quem quer chegar a um acordo
+com a conta à vista. Primeiro ela propõe o acordo; cada valor vem com
+documento, trecho, fórmula e regra aplicada.
 
-Ela atua em dois momentos:
+**Primeiro mercado: o acerto de saída de locação residencial** (piloto
+`residential_rental_exit_v1`): caução em dinheiro e rendimentos, reparos
+(vistoria de entrada × vistoria de saída), multa proporcional por saída
+antecipada, aluguel e encargos finais. Os três pilares do produto são
+**menos tempo, menos custos e rastreabilidade completa da fundamentação**.
 
-- **antes do processo:** o conflito chega direto à Valinor e nem vira ação;
-- **com processo já ajuizado:** as partes trocam a via judicial pela Valinor,
-  e o resultado pode encerrar o processo, seja por acordo homologado, seja por
-  sentença arbitral.
+No piloto de locação:
 
-**Primeiro setor: disputas bancárias de massa** (cobranças e descontos não
-reconhecidos, tarifas, juros, consignados, fraude de terceiro). São casos de
-alto volume, processo lento e mérito pouco subjetivo. O núcleo continua
-genérico, e um setor novo entra como outro framework de matéria.
+- a participação é voluntária e **não há arbitragem**: a proposta só vira
+  acordo com o aceite expresso das duas partes à mesma versão;
+- sem acordo, a sugestão da IA não obriga ninguém, e o caso se encerra com um
+  documento final organizado, que cada parte pode usar na via que escolher
+  (sem garantia de homologação nem de resultado judicial);
+- os valores saem só da memória de cálculo travada (`app/domain/rental_ledger.py`),
+  em centavos, com fórmula e trecho citado. O navegador não recalcula nada;
+- cada parte se manifesta **por lançamento** (concorda ou contesta quanto ao
+  fato, à interpretação ou ao valor; pede ou responde esclarecimento) e marca o
+  **checklist documental**. Concordar com um lançamento não é aceitar a proposta.
+  Ver [`docs/liquidacao-locaticia.md`](docs/liquidacao-locaticia.md).
+
+O núcleo continua genérico, e cada setor entra como um framework de matéria.
+O módulo de **disputas bancárias de consumo** (`consumer_banking_v1`, cálculo
+auditável em `app/domain/calculation.py` e `frontend/src/Calculation.jsx`) e o
+de serviços digitais entre empresas seguem disponíveis e isolados: nada deles
+aparece no fluxo de locação. A arbitragem, descrita abaixo, só existe nessas
+matérias e só por escolha das duas partes.
 
 Princípios:
 
@@ -477,6 +493,8 @@ Para a matéria `consumer_banking_v1`, nenhum número da proposta nasce da IA:
 | Endpoint | Função |
 |---|---|
 | `POST /cases` | Criar caso, com via (`entry_point`, `lawsuit_number`, `court`), matéria e parte consumidora |
+| `GET /cases/{id}/rental/dispute` | Locação: posição de cada lançamento, totais por posição, impacto marginal e checklist documental |
+| `POST /cases/{id}/rental/statements` | Locação: manifestação por lançamento (fato, interpretação ou valor) ou marcação do checklist |
 | `POST /auth/register` | Criar conta e sessão |
 | `POST /auth/login` | Entrar e criar sessão expiráveis |
 | `POST /auth/logout` | Encerrar a sessão atual |
