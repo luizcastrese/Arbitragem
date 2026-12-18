@@ -1,0 +1,259 @@
+"""Liquidação em centavos. Intervalos [início, fim), taxas em pontos-base."""
+import re
+from calendar import monthrange
+from datetime import date
+from fractions import Fraction
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.core.canonical import canonical_hash
+from app.core.hashing import sha256_text
+from app.domain.calculation import format_brl
+
+VERSION = "locacao-1"
+ROUND = "meio para cima, uma vez por obrigação"
+Money = Annotated[int, Field(strict=True, ge=0, le=10**12)]
+Text = Annotated[str, Field(min_length=1, max_length=1500)]
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class Reference(Model):
+    chunk: Text
+    quote: Text
+
+
+class Payment(Model):
+    id: Text
+    day: date
+    amount: Money
+    source: Reference
+
+
+class Item(Model):
+    id: Text
+    kind: Literal["caução", "multa", "aluguel", "ordinário", "extraordinário",
+                  "IPTU", "água", "energia", "gás", "outro", "reparo", "crédito"]
+    description: Text
+    basis: Text
+    status: Literal["comprovado", "alegado", "contestado", "estimado", "indeterminado"]
+    sources: list[Reference]
+    amount: Money | None = None
+    start: date | None = None
+    end: date | None = None
+    keys: date | None = None
+    rent: Money | None = None
+    income: Money | None = None
+    allocation: Literal["locatário", "locador", "dispensa", "desgaste", "preexistente", "melhoria"] | None = None
+    convention: Literal["calendário", "30", "integral"] | None = None
+    depreciation_bps: Money | None = None
+    payments: list[Payment] = []
+    due: date | None = None
+    through: date | None = None
+    daily_bps: Money | None = None
+    fine_bps: Money | None = None
+    adjustment_bps: Money | None = None
+    index: Text | None = None
+
+
+class Scenario(Model):
+    premise: Text
+    tenant: Literal["claimant", "respondent"] | None
+    items: list[Item] = Field(max_length=200)
+    pending: list[Text]
+    offset_agreement: Reference | None = None
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def evidence(manifest, chunks):
+    docs = {d["id"]: d for d in manifest["documents"] if d.get("admitted")}
+    locked = {c["id"]: c for c in manifest["chunks"]}
+    result = {}
+    for chunk in chunks:
+        c = locked.get(chunk["id"])
+        if not c or c["document_id"] != chunk["document_id"]:
+            continue
+        doc = docs.get(c["document_id"])
+        if doc and doc.get("sha256") and c["sha256"] == sha256_text(chunk["text"]):
+            result[c["id"]] = dict(c, document_sha256=doc["sha256"],
+                                   name=doc.get("name"), text=chunk["text"])
+    return result
+
+
+def cite(ref, pool):
+    chunk = pool.get(ref.chunk)
+    require(chunk and ref.quote in chunk["text"], "Trecho admitido ausente ou alterado")
+    return {**{k: v for k, v in chunk.items() if k != "text"}, "quote": ref.quote}
+
+
+def check_values(obj, text):
+    for key, value in vars(obj).items():
+        if isinstance(value, date):
+            require(value.isoformat() in text or value.strftime("%d/%m/%Y") in text,
+                    f"Comprovar data de {key}")
+        if type(value) is not int:
+            continue
+        plain = f"{value//100},{value%100:02}"
+        if key.endswith("_bps"):
+            token = plain.rstrip("0").rstrip(",")
+            pattern = re.escape(token) + (r"(?:,0+)?" if "," not in token else "0*") + r"\s*%"
+        else:
+            pattern = "(?:" + re.escape(plain) + "|" + re.escape(format_brl(value)[3:]) + r")(?!\s*%)"
+        require(re.search(r"(?<![\d.,-])" + pattern + r"(?!\d)", text),
+                f"Comprovar {key} em trecho literal")
+
+
+def days(a, b):
+    require(a and b and b > a, "Comprovar período crescente")
+    return (b-a).days
+
+
+def principal(i):
+    require(i.amount is not None, "Comprovar valor original")
+    a = i.amount
+    if i.kind == "caução":
+        require(i.start and i.rent and i.income is not None, "Comprovar depósito, aluguel e rendimento")
+        require(a <= 3*i.rent, "Caução acima de três aluguéis. Revisar excedente")
+        return a+i.income, "depósito + rendimentos", {"limite": 3*i.rent}
+    if i.kind == "multa":
+        total = days(i.start, i.end)
+        require(i.keys and i.keys >= i.start, "Conferir devolução das chaves")
+        require(i.allocation in ("dispensa", "locatário"), "Verificar dispensa")
+        left = max(0, (i.end-i.keys).days)
+        waived = i.allocation == "dispensa"
+        return (0 if waived else Fraction(a*left, total),
+                "dispensa" if waived else "multa × dias restantes / dias totais",
+                {"cumpridos": total-left, "restantes": left, "total": total})
+    if i.kind == "crédito":
+        return a, "crédito documentado", {}
+    if i.kind == "reparo":
+        require(i.allocation in ("locatário", "locador", "desgaste", "preexistente", "melhoria"),
+                "Conferir vistorias e responsabilidade")
+        if i.allocation != "locatário":
+            return 0, "excluído por atribuição", {}
+        if i.depreciation_bps is None:
+            return a, "custo atribuído", {}
+        require(i.depreciation_bps <= 10000, "Depreciação acima de 100%")
+        return Fraction(a*(10000-i.depreciation_bps), 10000), "custo × (1 − depreciação)", {}
+    duration = days(i.start, i.end)
+    require(i.allocation in ("locador", "locatário"), "Comprovar responsabilidade")
+    if i.allocation == "locador":
+        return 0, "encargo do locador", {}
+    require(i.kind != "extraordinário", "Rever encargo extraordinário")
+    require(i.convention, "Comprovar convenção de rateio")
+    if i.kind == "aluguel":
+        require(i.keys and i.end <= i.keys, "Conferir limite das chaves")
+    if i.convention == "integral":
+        return a, "valor integral da competência", {}
+    denominator = 30 if i.convention == "30" else monthrange(i.start.year, i.start.month)[1]
+    require(duration <= denominator and duration <= monthrange(i.start.year, i.start.month)[1]-i.start.day+1,
+            "Separar competências ou revisar divisor")
+    return Fraction(a*duration, denominator), "base × dias / divisor", {"dias": duration, "divisor": denominator}
+
+
+def settle(i, base):
+    payments = sorted(i.payments, key=lambda p: (p.day, p.id))
+    if i.kind == "caução":
+        require(all(p.day >= i.start for p in payments), "Devolução anterior ao depósito")
+    balance = base - sum(p.amount for p in payments)
+    require(balance >= 0, "Pagamento excedente. Segregar crédito")
+    if not any(x is not None for x in (i.due, i.through, i.daily_bps, i.fine_bps, i.adjustment_bps, i.index)):
+        return balance, ""
+    days(i.due, i.through)
+    require(base and all(p.day <= i.through for p in payments), "Revisar incidência de mora")
+    require(bool(i.index) == (i.adjustment_bps is not None), "Comprovar índice e variação")
+    require(i.adjustment_bps is None or not payments, "Segmentar correção com pagamentos")
+    require(any((i.daily_bps, i.fine_bps, i.adjustment_bps)), "Comprovar taxa contratual")
+    outstanding = base
+    cursor = i.due
+    weighted = 0
+    for p in payments:
+        if p.day > cursor:
+            weighted += outstanding*(p.day-cursor).days
+            cursor = p.day
+        outstanding -= p.amount
+    weighted += outstanding*(i.through-cursor).days
+    overdue = base-sum(p.amount for p in payments if p.day <= i.due)
+    extra = weighted*(i.daily_bps or 0) + overdue*((i.fine_bps or 0)+(i.adjustment_bps or 0))
+    return balance + Fraction(extra, 10000), " + [Σ(saldo × dias) × juros diários + vencido × (multa única + variação)] / 10000"
+
+
+def calculate(scenario, pool):
+    pending = set(scenario.pending)
+    if not scenario.tenant or not scenario.items:
+        pending.add("Identificar locatário e lançamentos")
+    lines, seen, periods, keys = [], set(), {}, set()
+    credit = debit = 0
+    for i in sorted(scenario.items, key=lambda x: x.id):
+        data = i.model_dump(mode="json", exclude_none=True)
+        data["payments"].sort(key=lambda p: p["id"])
+        data["sources"].sort(key=canonical_hash)
+        positive = i.kind in ("caução", "crédito")
+        line = dict(id=i.id, label=i.kind, inputs=data, sources=[], status=i.status,
+                    side="crédito" if positive else "débito", unit="centavos BRL",
+                    version=VERSION, rounding=ROUND, formula="", result=None)
+        lines.append(line)
+        try:
+            require(i.sources, "Juntar evidências")
+            refs = [cite(Reference(**r), pool) for r in data["sources"]]
+            line["sources"] = refs
+            check_values(i, "\n".join(r["quote"] for r in refs))
+            ids = [("id", i.id)]
+            if i.kind in ("multa", "caução"):
+                ids.append(("único", i.kind))
+            ids.append((i.kind, i.start, i.end, i.amount,
+                        tuple(sorted((r["document_sha256"], r["quote"]) for r in refs))))
+            for p in sorted(i.payments, key=lambda p: p.id):
+                ref = cite(p.source, pool)
+                line["sources"].append(ref)
+                check_values(p, ref["quote"])
+                ids.extend([("id", p.id), ("pagamento", p.day, p.amount, ref["document_sha256"], ref["quote"])])
+            require(len(set(ids)) == len(ids) and not seen.intersection(ids), "Duplicidade de lançamento ou pagamento")
+            seen.update(ids)
+            if i.keys:
+                keys.add(i.keys)
+            require(i.kind == "caução" or (i.income is None and i.rent is None), "Dados de caução incompatíveis")
+            require(i.kind == "reparo" or i.depreciation_bps is None, "Depreciação incompatível")
+            base, formula, details = principal(i)
+            if i.kind not in ("caução", "multa", "crédito", "reparo"):
+                prior = periods.setdefault(i.kind, [])
+                require(all(i.end <= a or i.start >= b for a,b in prior), "Competências sobrepostas")
+                prior.append((i.start, i.end))
+            value, extra = settle(i, base)
+            rounded = int(value + Fraction(1, 2))
+            line.update(result=rounded, display=format_brl(rounded), details=details,
+                        formula=formula+" − pagamentos/devoluções"+extra)
+            require(i.status == "comprovado", "Resolver situação probatória")
+            if positive:
+                credit += rounded
+            else:
+                debit += rounded
+        except ValueError as exc:
+            line["issue"] = str(exc)
+            pending.add(f"{i.id} — {exc}")
+    if len(keys) > 1:
+        pending.add("Datas de entrega contraditórias")
+    agreement = None
+    if credit and debit:
+        try:
+            require(scenario.offset_agreement, "Comprovar acordo de compensação e exigibilidade")
+            agreement = cite(scenario.offset_agreement, pool)
+        except ValueError as exc:
+            pending.add(str(exc))
+    net = None if pending else credit-debit
+    creditor = ("locatário" if net > 0 else "locador") if net else None
+    debtor = ("locador" if net > 0 else "locatário") if net else None
+    result = dict(version=VERSION, tenant=scenario.tenant, premise=scenario.premise,
+                  lines=lines, credits=credit, debits=debit, pending=sorted(pending),
+                  agreement=agreement, offset=None if pending else min(credit, debit),
+                  net=net, creditor=creditor, debtor=debtor,
+                  summary="Saldo em aberto" if pending else
+                  f"{debtor.capitalize()} pagaria {format_brl(abs(net))} ao {creditor}" if net else "Saldo zerado")
+    return dict(result, sha256=canonical_hash(result))
