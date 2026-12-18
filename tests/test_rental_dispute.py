@@ -276,14 +276,74 @@ def test_dispute_view_is_restricted_to_case_members(client, monkeypatch):
 
 @pytest.mark.parametrize("stance", ["concorda", "contesta", "esclarecer"])
 def test_no_statement_after_agreement_is_closed(client, monkeypatch, stance):
-    from app.api.routes import rental as route
+    from app.domain import acceptance
 
     key, _ = _open(client, monkeypatch)
     view = client.get(f"/cases/{key}/rental/dispute").json()
-    monkeypatch.setattr(route, "acceptance_status", lambda data: {"complete": True})
+    assert view["statements_open"] is True and view["closed_reason"] is None
+    monkeypatch.setattr(acceptance, "acceptance_status", lambda data: {"complete": True})
     response = _say(client, key, "claimant", stance=stance, scope="fato" if stance != "esclarecer" else None,
                     text="Texto suficiente para a manifestação.", **_line(view, 0, "porta"))
     assert response.status_code == 409
+    closed = client.get(f"/cases/{key}/rental/dispute").json()
+    assert closed["statements_open"] is False and closed["proposal_accepted_by_both"] is True
+
+
+def test_explicit_party_must_match_the_credential(client, monkeypatch):
+    key, document_id = _open(client, monkeypatch)
+    body = dict(target="checklist", item="contrato", stance="vincula", document_id=document_id)
+    # A credencial do locatário não fala em nome do locador, mesmo pedindo.
+    denied = client.post(f"/cases/{key}/rental/statements", headers=actor_headers(key, "claimant"),
+                         json=dict(body, party="respondent"))
+    assert denied.status_code == 403
+    allowed = client.post(f"/cases/{key}/rental/statements", headers=actor_headers(key, "claimant"),
+                          json=dict(body, party="claimant"))
+    assert allowed.status_code == 201
+    assert allowed.json()["statements"][-1]["party"] == "claimant"
+    # Identificador inclui o caso inteiro: prefixos iguais não colidem.
+    assert allowed.json()["statements"][-1]["id"] == f"{key}-M1"
+
+
+def test_linking_another_document_does_not_erase_insufficiency():
+    from app.domain.rental_dispute import checklist_view
+
+    documents = [dict(id=f"D{i}", name=f"vistoria-{i}.pdf", submitted_by="respondent", response_status="answered")
+                 for i in (1, 2)]
+    flow = [
+        dict(id="M1", target="checklist", item="vistoria_saida", stance="vincula", document_id="D1", text=""),
+        dict(id="M2", target="checklist", item="vistoria_saida", stance="insuficiente", document_id=None,
+             text="Não descreve a porta da cozinha."),
+        dict(id="M3", target="checklist", item="vistoria_saida", stance="vincula", document_id="D2", text=""),
+    ]
+    item = next(i for i in checklist_view(flow, documents) if i["key"] == "vistoria_saida")
+    assert item["status"] == "insuficiente" and item["note"] == "Não descreve a porta da cozinha."
+    assert [d["id"] for d in item["documents"]] == ["D1", "D2"]
+    flow.append(dict(id="M4", target="checklist", item="vistoria_saida", stance="suficiente", document_id=None,
+                     text="Com a segunda vistoria a porta está descrita."))
+    item = next(i for i in checklist_view(flow, documents) if i["key"] == "vistoria_saida")
+    assert item["status"] == "apresentado" and item["note"] is None
+    # "Não se aplica" cai quando alguém vincula um documento depois.
+    flow = [dict(id="M1", target="checklist", item="aditivos", stance="nao_se_aplica", document_id=None,
+                 text="O contrato nunca foi aditado."),
+            dict(id="M2", target="checklist", item="aditivos", stance="vincula", document_id="D1", text="")]
+    item = next(i for i in checklist_view(flow, documents) if i["key"] == "aditivos")
+    assert item["status"] == "apresentado"
+
+
+def test_statements_change_the_record_basis_only_when_present():
+    from app.core.canonical import canonical_hash
+    from app.reports.decision_record import record_basis
+
+    base = dict(status="decided", pathway={"matter_framework_id": RENTAL_EXIT})
+    without = record_basis(base)
+    assert "rental_statements" not in without
+    one = dict(base, rental_statements=[dict(id="c-M1", party="claimant", target="line", item="porta",
+                                             stance="contesta", scope="fato", text="Desgaste natural do uso.")])
+    two = dict(base, rental_statements=one["rental_statements"] + [
+        dict(id="c-M2", party="respondent", target="line", item="porta", stance="esclarecer",
+             text="Há foto da porta na entrada?")])
+    assert canonical_hash(record_basis(one)) != canonical_hash(without)
+    assert canonical_hash(record_basis(two)) != canonical_hash(record_basis(one))
 
 
 def test_closure_without_agreement_carries_points_and_statement_history(client, monkeypatch):

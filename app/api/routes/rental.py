@@ -8,19 +8,20 @@ aceite da proposta.
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
+from app.api.background import _issue_decision_record_safely
 from app.api.common import _assert_procedure_open, _case_or_404, _require_actor, _require_case_view
 from app.core.hashing import sha256_text
 from app.db.repository import add_rental_statement, append_audit, case_to_dict, get_case, get_document
 from app.db.session import get_db
-from app.domain.acceptance import acceptance_status
 from app.domain.rental_dispute import (
     CHECKLIST,
     LINE,
+    closed_reason,
     dispute_view,
     is_rental,
     memory_of,
@@ -43,23 +44,38 @@ def _require_rental(case_data: Dict[str, Any]) -> None:
         raise HTTPException(status_code=409, detail="Manifestações por lançamento só existem no acerto de locação.")
 
 
-def _party(db: Session, case, token: str):
-    """Só locador e locatário se manifestam. O gestor legado não fala por eles."""
+def _party(db: Session, case, token: str, requested: Optional[str] = None):
+    """Só locador e locatário se manifestam. O gestor legado não fala por eles.
+
+    Quem tem os dois papéis indica em nome de qual fala; sem indicação, vale o
+    único papel que a credencial tem. Recusas específicas (e-mail não
+    confirmado, por exemplo) chegam à parte como foram dadas.
+    """
+    if requested:
+        return requested, _require_actor(db, case, token, requested)
+    found = []
+    specific = None
     for party in ("claimant", "respondent"):
         try:
-            return party, _require_actor(db, case, token, party)
+            found.append((party, _require_actor(db, case, token, party)))
         except HTTPException as exc:
             if exc.status_code != 403:
                 raise
+            if not str(exc.detail).startswith("Credencial inválida"):
+                specific = specific or exc
+    if len(found) == 1:
+        return found[0]
+    if len(found) > 1:
+        raise HTTPException(status_code=422, detail="Você tem os dois papéis neste caso: indique em nome de qual parte fala.")
+    if specific:
+        raise specific
     raise HTTPException(status_code=403, detail="Somente as partes do caso podem se manifestar.")
 
 
 def _assert_open(case_data: Dict[str, Any]) -> None:
-    for round_ in case_data.get("conciliation_rounds") or []:
-        if (round_.get("agreement") or {}).get("complete"):
-            raise HTTPException(status_code=409, detail="O acordo já foi fechado; o histórico fica preservado.")
-    if acceptance_status(case_data)["complete"]:
-        raise HTTPException(status_code=409, detail="As duas partes já aceitaram a proposta; o histórico fica preservado.")
+    reason = closed_reason(case_data)
+    if reason:
+        raise HTTPException(status_code=409, detail=reason)
 
 
 @router.get("/cases/{case_id}/rental/dispute")
@@ -83,12 +99,15 @@ def record_statement(
     db: Session = Depends(get_db),
 ):
     case = _case_or_404(db, case_id)
-    party, user = _party(db, case, x_actor_token)
+    party, user = _party(db, case, x_actor_token, payload.party)
     _assert_procedure_open(case)
+    # Serializa as manifestações do caso: a sequência é contada a partir da
+    # última gravada (no PostgreSQL, a linha do caso fica travada até o commit).
+    db.query(type(case)).filter(type(case).id == case.id).with_for_update().first()
     data = _case_data(case)
     _require_rental(data)
     _assert_open(data)
-    body = payload.model_dump()
+    body = payload.model_dump(exclude={"party"})
     if body.get("document_id") and not get_document(db, case.id, body["document_id"]):
         raise HTTPException(status_code=422, detail="O documento indicado não pertence a este caso.")
     try:
@@ -118,6 +137,11 @@ def record_statement(
     })
     db.commit()
     db.expire_all()
+    if data.get("decision_record"):
+        # O auto já emitido passa a registrar a nova manifestação (nova versão,
+        # encadeada à anterior). Falha aqui não desfaz a manifestação.
+        _issue_decision_record_safely(db, case.id)
+        db.expire_all()
     data = _case_data(get_case(db, case.id))
     return dispute_view(data, data["rental_statements"])
 

@@ -184,7 +184,7 @@ def add_rental_statement(db: Session, case: Case, party: str, user_id, payload: 
         or 0
     ) + 1
     item = RentalStatement(
-        id=f"{case.id[:8]}-M{sequence}",
+        id=f"{case.id}-M{sequence}",
         case_id=case.id,
         sequence=sequence,
         party=party,

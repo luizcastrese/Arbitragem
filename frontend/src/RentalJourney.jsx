@@ -31,9 +31,12 @@ export function journey(caseData, view) {
   const contested = scenarios.flatMap(s => s.lines.filter(l => l.position === 'contestado'))
   const waiting = scenarios.flatMap(s => s.lines.filter(l => l.position === 'aguardando_manifestacao' || l.position === 'esclarecimento_pendente'))
   const agreement = (caseData.conciliation_rounds || []).some(r => r.agreement?.complete) || caseData.status === 'agreement'
-  const accepted = Object.values(caseData.decision_acceptances || {}).filter(Boolean).length >= 2
-  const closed = Boolean(caseData.decision_record)
+  // Aceite e encerramento vêm do backend: a lista de aceites guarda também
+  // aceites de propostas superadas, e um auto emitido não encerra a negociação.
+  const accepted = Boolean(view?.proposal_accepted_by_both)
   const withdrawn = caseData.status === 'withdrawn'
+  const negotiationClosed = view ? !view.statements_open : agreement || withdrawn
+  const closed = Boolean(caseData.decision_record) && negotiationClosed
   const both = 'As duas partes'
 
   return [
@@ -74,7 +77,7 @@ export function journey(caseData, view) {
       pending: memory ? (scenarios[0]?.pending || []) : ['O conjunto documental ainda não foi travado']
     },
     {
-      key: 'negociacao', title: 'Negociação', done: agreement || accepted || closed,
+      key: 'negociacao', title: 'Negociação', done: agreement || accepted || negotiationClosed,
       who: both,
       next: 'Concordar, contestar ou pedir esclarecimento em cada lançamento; depois aceitar ou recusar a proposta.',
       pending: [...contested.map(l => `${l.id}: contestado`), ...waiting.map(l => `${l.id}: sem manifestação das duas partes`)]
@@ -108,7 +111,13 @@ function Stage({ stage, index, current }) {
 
 export function RentalJourney({ caseData, view, roles }) {
   const stages = journey(caseData, view)
-  const current = stages.findIndex(s => !s.done)
+  // O caso pode avançar sem que uma etapa anterior tenha sido cumprida (o
+  // cálculo não depende do checklist). A etapa atual é a primeira em aberto
+  // depois da mais avançada já concluída; as anteriores em aberto ficam
+  // listadas como pendências, sem prender o cabeçalho no início.
+  const furthest = stages.map(s => s.done).lastIndexOf(true)
+  const current = stages.findIndex((s, i) => !s.done && i > furthest)
+  const behind = stages.filter((s, i) => !s.done && i < furthest)
   const me = roles.claimant ? 'claimant' : roles.respondent ? 'respondent' : null
   const deadline = (caseData.deadlines || []).filter(d => !d.completed_at).sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)))[0]
   const counterpart = me && {
@@ -118,9 +127,10 @@ export function RentalJourney({ caseData, view, roles }) {
   return <section className="journey-card" aria-labelledby="journey-title">
     <header>
       <span className="section-label">Acerto de saída</span>
-      <h3 id="journey-title">{current === -1 ? 'Todas as etapas concluídas' : `Etapa ${current + 1} de 8 · ${stages[current].title}`}</h3>
+      <h3 id="journey-title">{current === -1 ? (behind.length ? 'Procedimento encerrado' : 'Todas as etapas concluídas') : `Etapa ${current + 1} de 8 · ${stages[current].title}`}</h3>
       <div className="journey-facts">
         {deadline && <span>Próximo prazo: {deadline.label} até {dateOf(deadline.due_at)}</span>}
+        {!!behind.length && <span>Em aberto em etapas anteriores: {behind.map(s => s.title).join(', ')}</span>}
         {counterpart && <span>{caseData[other(me)]}: {counterpart.consent ? 'aderiu' : 'ainda não aderiu'} · {counterpart.ready ? 'encerrou a apresentação' : 'apresentação em aberto'}</span>}
       </div>
     </header>
@@ -147,6 +157,7 @@ function ChecklistActions({ item, documents, onSubmit, busy }) {
       {item.documents.length > 0 && <option value="desvincula">Retirar vínculo</option>}
       <option value="nao_se_aplica">Não se aplica</option>
       <option value="insuficiente">Apontar insuficiência</option>
+      {item.status === 'insuficiente' && <option value="suficiente">Considerar suficiente</option>}
     </select>
     {needsDoc && <select aria-label="Documento" value={documentId} onChange={e => setDocumentId(e.target.value)}>
       <option value="">Escolha o documento</option>
@@ -179,7 +190,7 @@ export function RentalChecklist({ caseData, view, roles, onSubmit, busy }) {
         <p>{item.purpose}</p>
         {!!item.documents.length && <p className="checklist-docs">{item.documents.map(d => `${d.id} · ${d.name} (${names[d.submitted_by]})`).join('; ')}</p>}
         {item.note && <p className="checklist-note">“{item.note}”</p>}
-        {canAct && !caseData.decision_record && <ChecklistActions item={item} documents={caseData.documents || []} onSubmit={onSubmit} busy={busy} />}
+        {canAct && view.statements_open && <ChecklistActions item={item} documents={caseData.documents || []} onSubmit={onSubmit} busy={busy} />}
       </li>)}
     </ul>
   </section>
@@ -187,6 +198,7 @@ export function RentalChecklist({ caseData, view, roles, onSubmit, busy }) {
 
 export default function RentalCase({ caseData, roles, request, run, actorHeaders = () => ({}), busy }) {
   const [view, setView] = useState(null)
+  const [actingAs, setActingAs] = useState(roles.claimant ? 'claimant' : roles.respondent ? 'respondent' : null)
   const count = caseData?.rental_statements?.length || 0
   const docs = (caseData?.documents || []).map(d => d.id + d.response_status).join()
   useEffect(() => {
@@ -198,7 +210,7 @@ export default function RentalCase({ caseData, roles, request, run, actorHeaders
 
   async function submit(body) {
     const result = await run('Registrando...', () => request(`/cases/${caseData.id}/rental/statements`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', ...actorHeaders() }, body: JSON.stringify(body)
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...actorHeaders() }, body: JSON.stringify(roles.claimant && roles.respondent ? { ...body, party: actingAs } : body)
     }))
     if (result) setView(result)
     return Boolean(result)
@@ -206,7 +218,7 @@ export default function RentalCase({ caseData, roles, request, run, actorHeaders
 
   return <>
     <RentalJourney caseData={caseData} view={view} roles={roles} />
-    <RentalMemory caseData={caseData} roles={roles} view={view} onSubmit={submit} busy={busy} />
+    <RentalMemory caseData={caseData} roles={roles} view={view} onSubmit={submit} busy={busy} actingAs={actingAs} setActingAs={setActingAs} />
     <RentalChecklist caseData={caseData} view={view} roles={roles} onSubmit={submit} busy={busy} />
   </>
 }

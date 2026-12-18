@@ -531,6 +531,15 @@ def record_basis(case_data: Dict[str, Any]) -> Dict[str, Any]:
         basis["pathway"] = case_data["pathway"]
     if case_data.get("arbitral_award"):
         basis["arbitral_award"] = case_data["arbitral_award"]
+    # Manifestações da locação: só entram quando existem, para que os autos
+    # sem elas mantenham a mesma base.
+    statements = case_data.get("rental_statements") or []
+    if statements:
+        basis["rental_statements"] = canonical_hash([
+            {key: item.get(key) for key in ("id", "party", "target", "item", "stance", "scope", "text",
+                                            "document_id", "reply_to", "memory_sha256", "scenario_sha256")}
+            for item in statements
+        ])
     # Só o acatamento completo muda o que o auto diz; antes disso nada é reemitido.
     accepted = _effective_acceptance(case_data) if basis["kind"] == "decision" else None
     if accepted:

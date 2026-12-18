@@ -143,7 +143,7 @@ function StatementForm({ line, scenario, view, actingAs, documents, onSubmit, bu
     }).then(ok => { if (ok) { setText(''); setDocumentId('') } })
   }
 
-  return <form className="statement-form" onSubmit={onSubmit}>
+  return <form className="statement-form" onSubmit={submit}>
     <fieldset className="segmented">
       <legend>Sua manifestação como {parties[actingAs]}</legend>
       {[['concorda', 'Concordo'], ['contesta', 'Contesto'], ['esclarecer', 'Peço esclarecimento'],
@@ -295,13 +295,15 @@ function DocumentsIndex({ scenario, onSelectLine, focus }) {
   </div>
 }
 
-export default function RentalMemory({ caseData, roles = {}, view, onSubmit, busy }) {
+export default function RentalMemory({ caseData, roles = {}, view, onSubmit, busy, actingAs: actingAsProp, setActingAs: setActingAsProp }) {
   const memory = caseData?.locked_manifest?.rental_memory
   const [index, setIndex] = useState(0)
   const [selected, setSelected] = useState(null)
   const [mode, setMode] = useState('lines')
   const [focusDoc, setFocusDoc] = useState(null)
-  const [actingAs, setActingAs] = useState(roles.claimant ? 'claimant' : roles.respondent ? 'respondent' : null)
+  const [ownActingAs, setOwnActingAs] = useState(roles.claimant ? 'claimant' : roles.respondent ? 'respondent' : null)
+  const actingAs = actingAsProp === undefined ? ownActingAs : actingAsProp
+  const setActingAs = setActingAsProp || setOwnActingAs
 
   useEffect(() => {
     if (!actingAs) setActingAs(roles.claimant ? 'claimant' : roles.respondent ? 'respondent' : null)
@@ -319,7 +321,7 @@ export default function RentalMemory({ caseData, roles = {}, view, onSubmit, bus
 
   const parties = { claimant: caseData.claimant, respondent: caseData.respondent }
   const roleOf = consolidated?.roles || {}
-  const canSpeak = Boolean(view && onSubmit && (roles.claimant || roles.respondent) && !caseData.decision_record)
+  const canSpeak = Boolean(view?.statements_open && onSubmit && (roles.claimant || roles.respondent))
   const credits = scenario.lines.filter(l => l.side === 'crédito')
   const debits = scenario.lines.filter(l => l.side !== 'crédito')
   const positionOf = id => consolidated?.lines.find(l => l.id === id)

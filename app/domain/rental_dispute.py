@@ -47,6 +47,7 @@ CHECKLIST_STANCES = {
     "desvincula": "Retirou o vínculo",
     "nao_se_aplica": "Declarou que não se aplica",
     "insuficiente": "Apontou insuficiência",
+    "suficiente": "Considerou suficiente",
 }
 MIN_TEXT = 10
 
@@ -223,22 +224,30 @@ def checklist_view(statements: List[Dict[str, Any]], documents: List[Dict[str, A
     for entry in CHECKLIST_ITEMS:
         own = [s for s in statements if s["target"] == CHECKLIST and s["item"] == entry["key"]]
         links: List[str] = []
-        flag = None
+        # Duas avaliações independentes. "Não se aplica" vale enquanto nada
+        # for vinculado depois dela. A insuficiência só cai com uma marcação
+        # expressa de suficiência: vincular outro documento não a apaga.
+        not_applicable = None
+        assessment = None
         for item in own:
             if item["stance"] == "vincula" and item.get("document_id") in by_id:
                 if item["document_id"] not in links:
                     links.append(item["document_id"])
-                flag = item
+                not_applicable = None
             elif item["stance"] == "desvincula" and item.get("document_id") in links:
                 links.remove(item["document_id"])
-            elif item["stance"] in ("nao_se_aplica", "insuficiente"):
-                flag = item
+            elif item["stance"] == "nao_se_aplica":
+                not_applicable = item
+            elif item["stance"] in ("insuficiente", "suficiente"):
+                assessment = item
+        insufficient = assessment if assessment and assessment["stance"] == "insuficiente" else None
+        flag = not_applicable if not links else insufficient
         linked = [by_id[doc_id] for doc_id in links]
         if not linked:
-            status = "nao_se_aplica" if flag and flag["stance"] == "nao_se_aplica" else "faltante"
+            status = "nao_se_aplica" if not_applicable else "faltante"
         elif any(doc.get("response_status") == "challenged" for doc in linked):
             status = "contestado"
-        elif flag and flag["stance"] == "insuficiente":
+        elif insufficient:
             status = "insuficiente"
         elif any(doc.get("response_status") == "pending" for doc in linked):
             status = "aguardando_resposta"
@@ -250,14 +259,36 @@ def checklist_view(statements: List[Dict[str, Any]], documents: List[Dict[str, A
             "status_label": CHECKLIST_STATUS[status],
             "documents": [{"id": doc["id"], "name": doc["name"], "submitted_by": doc["submitted_by"],
                            "response_status": doc.get("response_status")} for doc in linked],
-            "note": flag.get("text") if flag and flag["stance"] in ("nao_se_aplica", "insuficiente") else None,
+            "note": flag.get("text") if flag else None,
             "statements": [s["id"] for s in own],
         })
     return result
 
 
+def closed_reason(case_data: Dict[str, Any]) -> Optional[str]:
+    """Por que não cabem mais manifestações; None enquanto o acerto está aberto.
+
+    Uma proposta emitida (com auto) não fecha nada: as partes continuam
+    podendo concordar, contestar e pedir esclarecimento até um acordo, o aceite
+    das duas partes ou a opção pela via judicial.
+    """
+    from app.domain.acceptance import acceptance_status
+
+    if case_data.get("status") == "withdrawn":
+        return "O caso foi encerrado porque uma parte optou pela via judicial."
+    for round_ in case_data.get("conciliation_rounds") or []:
+        if (round_.get("agreement") or {}).get("complete"):
+            return "O acordo já foi fechado; o histórico fica preservado."
+    if acceptance_status(case_data)["complete"]:
+        return "As duas partes já aceitaram a proposta; o histórico fica preservado."
+    return None
+
+
 def dispute_view(case_data: Dict[str, Any], statements: List[Dict[str, Any]]) -> Dict[str, Any]:
+    from app.domain.acceptance import acceptance_status
+
     memory = memory_of(case_data)
+    closed = closed_reason(case_data)
     current = memory_hash(memory)
     history = [dict(item, current=(item["target"] == CHECKLIST or item.get("memory_sha256") == current))
                for item in statements]
@@ -273,6 +304,9 @@ def dispute_view(case_data: Dict[str, Any], statements: List[Dict[str, Any]]) ->
         "statements": history,
         "scopes": SCOPES,
         "stances": {**LINE_STANCES, **CHECKLIST_STANCES},
+        "statements_open": closed is None,
+        "closed_reason": closed,
+        "proposal_accepted_by_both": acceptance_status(case_data)["complete"],
     }
 
 
@@ -325,7 +359,7 @@ def validate_checklist_statement(payload: Dict[str, Any]) -> None:
         raise ValueError("Marcação desconhecida.")
     if stance in ("vincula", "desvincula") and not payload.get("document_id"):
         raise ValueError("Indique o documento.")
-    if stance in ("nao_se_aplica", "insuficiente") and len((payload.get("text") or "").strip()) < MIN_TEXT:
+    if stance in ("nao_se_aplica", "insuficiente", "suficiente") and len((payload.get("text") or "").strip()) < MIN_TEXT:
         raise ValueError("Explique a marcação em pelo menos uma frase.")
     if payload.get("scope") or payload.get("reply_to"):
         raise ValueError("Itens do checklist não têm nível nem resposta.")

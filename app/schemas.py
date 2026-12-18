@@ -487,3 +487,5 @@ class RentalStatementRequest(BaseModel):
     scenario_index: Optional[int] = Field(default=None, ge=0, le=50)
     scenario_sha256: Optional[str] = Field(default=None, max_length=80)
     memory_sha256: Optional[str] = Field(default=None, max_length=80)
+    # Só para quem tem os dois papéis no caso: em nome de qual parte fala.
+    party: Optional[str] = Field(default=None, pattern=r"^(claimant|respondent)$")
