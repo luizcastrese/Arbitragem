@@ -503,6 +503,29 @@ def _payment_paid(db, case, p):
     ]
 
 
+def _rental_statement(db, case, p):
+    party = p.get("party")
+    stance = p.get("stance")
+    if party not in PARTIES or stance not in {"contesta", "esclarecer", "responde"}:
+        return []
+    subject, headline = {
+        "contesta": ("Um lançamento foi contestado",
+                     "A outra parte contestou um lançamento da memória de cálculo."),
+        "esclarecer": ("Pedido de esclarecimento",
+                       "A outra parte pediu um esclarecimento sobre um lançamento da memória de cálculo."),
+        "responde": ("Esclarecimento respondido",
+                     "A outra parte respondeu ao seu pedido de esclarecimento."),
+    }[stance]
+    return [
+        Notice(
+            roles=[other_party(party)],
+            subject=subject,
+            headline=headline,
+            action="Abra o caso, leia a manifestação no lançamento e registre a sua posição.",
+        )
+    ]
+
+
 RULES: Dict[str, Rule] = {
     "invitation_accepted": _invitation_accepted,
     "consent_accepted": _consent_accepted,
@@ -528,6 +551,7 @@ RULES: Dict[str, Rule] = {
     "withdrawn_to_court": _withdrawn,
     "deadline_created": _deadline_created,
     "settlement_payment_paid": _payment_paid,
+    "rental_statement_recorded": _rental_statement,
 }
 
 

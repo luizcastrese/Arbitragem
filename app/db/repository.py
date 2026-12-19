@@ -153,6 +153,58 @@ def document_to_dict(
     return _document_to_dict(document, include_content=include_content)
 
 
+def rental_statement_to_dict(item) -> Dict[str, Any]:
+    return {
+        "id": item.id,
+        "sequence": item.sequence,
+        "party": item.party,
+        "target": item.target,
+        "item": item.item,
+        "scenario_index": item.scenario_index,
+        "scenario_sha256": item.scenario_sha256,
+        "memory_sha256": item.memory_sha256,
+        "stance": item.stance,
+        "scope": item.scope,
+        "text": item.text,
+        "document_id": item.document_id,
+        "reply_to": item.reply_to,
+        "created_at": item.created_at.isoformat() if item.created_at else None,
+    }
+
+
+def add_rental_statement(db: Session, case: Case, party: str, user_id, payload: Dict[str, Any]):
+    from app.db.models import RentalStatement
+
+    sequence = (
+        db.query(RentalStatement.sequence)
+        .filter(RentalStatement.case_id == case.id)
+        .order_by(RentalStatement.sequence.desc())
+        .limit(1)
+        .scalar()
+        or 0
+    ) + 1
+    item = RentalStatement(
+        id=f"{case.id}-M{sequence}",
+        case_id=case.id,
+        sequence=sequence,
+        party=party,
+        user_id=user_id,
+        target=payload["target"],
+        item=payload["item"],
+        scenario_index=payload.get("scenario_index"),
+        scenario_sha256=payload.get("scenario_sha256"),
+        memory_sha256=payload.get("memory_sha256"),
+        stance=payload["stance"],
+        scope=payload.get("scope"),
+        text=(payload.get("text") or "").strip(),
+        document_id=payload.get("document_id"),
+        reply_to=payload.get("reply_to"),
+    )
+    db.add(item)
+    db.flush()
+    return item
+
+
 def case_to_dict(
     case: Case,
     include_content: bool = True,
@@ -255,6 +307,7 @@ def case_to_dict(
                 if event.event_type == ACCEPTED_EVENT
             ]
         ),
+        "rental_statements": [rental_statement_to_dict(item) for item in case.rental_statements],
         "decision_runs": decision_runs,
         "review_runs": [_run_to_dict(item) for item in case.review_runs],
         "appeals": [_appeal_to_dict(item) for item in case.appeals],
@@ -415,6 +468,7 @@ def _case_query(db: Session):
         selectinload(Case.appeals),
         selectinload(Case.attestation_records),
         selectinload(Case.llm_executions),
+        selectinload(Case.rental_statements),
     )
 
 

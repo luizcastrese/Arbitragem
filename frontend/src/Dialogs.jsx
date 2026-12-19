@@ -30,9 +30,9 @@ export function LeadDialog({ onClose, onSubmit, pending, error, sent, onOpenPriv
           </div>
         ) : (
           <form className="dialog-body" onSubmit={onSubmit}>
-            <span className="section-label">Piloto para bancos e escritórios</span>
-            <h2 id="lead-title">Quer testar com a sua carteira?</h2>
-            <p>Conte quem é você e quantos processos de revisional chegam por mês. Retornamos por e-mail.</p>
+            <span className="section-label">Piloto do acerto de locação</span>
+            <h2 id="lead-title">Quer acompanhar o piloto?</h2>
+            <p>Conte quem é você e quantos acertos de saída de locação acompanha por mês. Retornamos por e-mail.</p>
             <label className="mini-field">
               <span>Seu nome</span>
               <input name="name" required minLength="2" maxLength="120" autoComplete="name" />

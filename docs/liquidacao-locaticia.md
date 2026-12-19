@@ -29,3 +29,30 @@ Cada lançamento usa ID único, situação probatória e base documental. Valore
 ## Exemplo reproduzível
 
 Execute `python -m pytest tests/test_rental_ledger.py::test_example`. O caso sintético contém caução de R$ 3.000,00 em 01/01/2024, aluguel de R$ 1.000,00, rendimentos de R$ 50,00 e compensação pactuada. A entrega em 16/02 limita fevereiro a 15 dias de 29 (01/02 a 15/02). O aluguel equivale a R$ 517,24. O pagamento de R$ 10,00 em 15/02 reduz a parcela a R$ 507,24. Reparo de R$ 100,00 com depreciação técnica de 10% acrescenta R$ 90,00. Do crédito de R$ 3.050,00, a proposta compensa R$ 597,24 e restam R$ 2.452,76 do locador para o locatário. O teste repete todas as permutações dos três lançamentos.
+
+## Manifestações por lançamento e checklist documental
+
+A memória travada é a única fonte dos valores. As partes não a alteram: elas se manifestam sobre ela, e cada manifestação fica em `rental_statements` (migração `c6e2a9f4d8b3`), só por acréscimo, com autor, momento, sequência e evento `rental_statement_recorded` na trilha de auditoria (o texto entra na trilha pelo SHA-256).
+
+| Endpoint | Função |
+|---|---|
+| `GET /cases/{id}/rental/dispute` | Visão consolidada: por cenário, a posição de cada lançamento, os totais por posição, o impacto marginal e o checklist. Só membros do caso. |
+| `POST /cases/{id}/rental/statements` | Manifestação de locador ou locatário. O gestor legado e credenciais de outros casos recebem 403. |
+
+**Sobre lançamentos** (`target: "line"`). O corpo leva `memory_sha256` e `scenario_sha256`, que vêm da visão consolidada. Se a memória ou o cenário mudaram, a resposta é 409: ninguém se manifesta sobre uma versão que não está mais em vigor. Posições:
+
+- `concorda` ou `contesta`, sempre com um nível: `fato` (o que aconteceu e a prova), `interpretacao` (a cláusula ou norma aplicada) ou `lancamento` (o valor). Contestar exige justificativa;
+- `esclarecer` (pergunta) e `responde` (só a outra parte, apontando para a pergunta do mesmo lançamento e da mesma versão);
+- documento de apoio opcional, que precisa ser do mesmo caso.
+
+A posição consolidada de cada lançamento é `incontroverso` (as duas partes concordaram com o lançamento), `contestado`, `esclarecimento_pendente`, `aguardando_manifestacao` ou `indeterminado` (fora dos totais da memória: prova pendente ou valor não calculado; nunca vira zero). O impacto marginal é o efeito direto no saldo do locatário se o lançamento for afastado, sem recálculo da memória. O saldo do que já é incontroverso serve para negociar e não é proposta. Cenários são alternativos: os totais de um nunca se somam aos de outro.
+
+**Concordar com um lançamento não é aceitar a proposta.** O aceite continua sendo o ato próprio sobre o hash da proposta. Depois do acordo fechado, do aceite das duas partes ou do encerramento, novas manifestações recebem 409 e o histórico fica preservado. Manifestações sobre uma versão anterior da memória continuam no histórico, marcadas como tal, e não contam na consolidação.
+
+**Checklist** (`target: "checklist"`). Itens fixos no backend (`app/domain/rental_dispute.py`), cada um com a finalidade do documento. Marcações: `vincula` e `desvincula` (documento do caso), `nao_se_aplica`, `insuficiente` e `suficiente` (com motivo). Vincular outro documento não apaga uma insuficiência apontada: só uma marcação `suficiente` posterior a encerra. "Não se aplica" cai quando alguém vincula um documento depois. O status (`apresentado`, `faltante`, `contestado`, `insuficiente`, `nao_se_aplica`, `aguardando_resposta`) vem do vínculo expresso, da resposta da outra parte ao documento e das marcações. **O nome do arquivo nunca define o status**, e apresentado não quer dizer suficiente.
+
+As manifestações continuam abertas depois de emitida a proposta; fecham com acordo, aceite das duas partes ou opção pela via judicial (`statements_open` e `closed_reason` na visão). Se já houver auto emitido, uma nova manifestação gera nova versão dele. Quem tem os dois papéis no caso informa `party` para dizer em nome de quem fala.
+
+**Documento final.** Quando há manifestações, o auto ganha a seção `rental_dispute`: pontos incontroversos e controvertidos por cenário, checklist e histórico de manifestações, assinados com o restante do auto. Autos sem manifestações mantêm a forma e o hash anteriores. O Word lista os parâmetros de cada lançamento por nome, os trechos citados e as pendências.
+
+**Limitação conhecida.** A memória nasce na trava do conjunto documental. Corrigir uma premissa extraída antes da trava ainda exige revisar os documentos; depois dela, a correção é feita por contestação do lançamento e, se for o caso, por um novo conjunto documental com nova memória, com as manifestações anteriores preservadas no histórico.

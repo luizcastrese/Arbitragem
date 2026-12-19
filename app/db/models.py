@@ -123,6 +123,12 @@ class Case(Base):
     attestation_records = relationship(
         "AttestationRecord", back_populates="case", cascade="all, delete-orphan"
     )
+    rental_statements = relationship(
+        "RentalStatement",
+        back_populates="case",
+        cascade="all, delete-orphan",
+        order_by="RentalStatement.sequence",
+    )
 
 
 class Document(Base):
@@ -562,3 +568,37 @@ class AdminAction(Base):
     target_id = Column(String, nullable=True, index=True)
     detail = Column(Text, nullable=False, default="")
     created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, index=True)
+
+
+class RentalStatement(Base):
+    """Manifestação de uma parte sobre um lançamento da memória locatícia ou
+    sobre um item do checklist documental.
+
+    Só se acrescenta: uma nova manifestação substitui a anterior da mesma parte
+    sem apagá-la. Manifestações sobre lançamentos guardam o hash da memória e
+    do cenário a que se referem; a memória travada nunca muda por causa delas.
+    """
+
+    __tablename__ = "rental_statements"
+
+    id = Column(String, primary_key=True)
+    case_id = Column(String, ForeignKey("cases.id"), nullable=False, index=True)
+    sequence = Column(Integer, nullable=False)
+    party = Column(String, nullable=False)
+    user_id = Column(String, ForeignKey("users.id"), nullable=True)
+    # "line" (lançamento da memória) ou "checklist" (item documental).
+    target = Column(String, nullable=False)
+    item = Column(String, nullable=False)
+    scenario_index = Column(Integer, nullable=True)
+    scenario_sha256 = Column(String, nullable=True)
+    memory_sha256 = Column(String, nullable=True)
+    stance = Column(String, nullable=False)
+    scope = Column(String, nullable=True)
+    text = Column(Text, nullable=False, default="")
+    document_id = Column(String, nullable=True)
+    reply_to = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+    __table_args__ = (UniqueConstraint("case_id", "sequence"),)
+
+    case = relationship("Case", back_populates="rental_statements")

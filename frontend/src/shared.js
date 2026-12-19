@@ -182,8 +182,42 @@ export const ROLE_LABELS = {
   arbitrator: 'Árbitro'
 }
 
-export function roleLabel(role) {
+// No acerto de locação, o papel na locação vem do contrato (memória travada),
+// não de quem abriu o caso. Antes da leitura, só se diz quem abriu e quem foi convidado.
+export function rentalRole(caseData, role) {
+  const tenant = caseData?.locked_manifest?.rental_memory?.scenarios?.[0]?.tenant
+  if (tenant === 'claimant' || tenant === 'respondent') {
+    if (role === tenant) return 'Locatário'
+    if (role === 'claimant' || role === 'respondent') return 'Locador'
+  }
+  return { claimant: 'Parte que abriu o acerto', respondent: 'Parte convidada' }[role] || null
+}
+
+export function roleLabel(role, caseData) {
+  if (caseData?.pathway?.matter_framework_id === RENTAL_EXIT) return rentalRole(caseData, role) || ROLE_LABELS[role] || role
   return ROLE_LABELS[role] || role
+}
+
+// Rótulos do piloto de locação: proposta voluntária e não vinculante, sem
+// decisão, sentença nem attestation de mérito.
+export const RENTAL_STATUS_LABELS = {
+  draft: 'Recebendo documentos',
+  locked: 'Documentos travados',
+  locking: 'Travando o conjunto documental',
+  conciliation: 'Negociação aberta',
+  organized: 'Pontos organizados',
+  processing_organize: 'Organizando os pontos',
+  processing_decision: 'Preparando a proposta',
+  decided: 'Proposta emitida',
+  processing_review: 'Conferência automática da proposta',
+  reviewed: 'Proposta conferida',
+  agreement: 'Encerrado por acordo',
+  processing_attestation: 'Registrando a proposta',
+  attested: 'Proposta registrada',
+  processing_appeal: 'Revisão automática',
+  contested: 'Revisão automática pedida',
+  inconclusive: 'Sem proposta: faltam elementos',
+  withdrawn: 'Encerrado sem acordo: opção pela via judicial'
 }
 
 export function oppositeRole(role) {
@@ -201,6 +235,10 @@ export const GLOSSARY = {
   composicao: 'Fase de tentativa de acordo: a IA propõe termos e as partes aceitam, recusam ou ajustam, em rodadas, antes de qualquer decisão.',
   manifesto: 'Registro assinado que fixa, na trava, os documentos admitidos, as regras, os modelos e os prompts. Depois dele, nada disso muda.',
   gestor: 'A IA que conduz o procedimento: admite o material, trava o conjunto e abre cada etapa. Nenhuma parte faz isso pela outra.',
-  reclamante: 'Quem abre a reclamação e pede algo. Em disputa bancária, em regra, é o consumidor.',
-  reclamada: 'A outra parte, que responde à reclamação. Em disputa bancária, em regra, é o banco.'
+  reclamante: 'Quem abriu o caso. Abrir o caso não dá vantagem nem muda o ônus de provar.',
+  reclamada: 'A parte convidada a participar. Tem o mesmo acesso ao material e as mesmas oportunidades de resposta.',
+  locatario: 'Quem alugou o imóvel para morar. No acerto, pode ter caução, rendimentos e pagamentos a receber.',
+  locador: 'Quem deu o imóvel em locação. No acerto, pode ter aluguel, encargos, reparos ou multa a receber.',
+  memoria: 'Memória de cálculo: cada lançamento com documento, trecho, fórmula e resultado em centavos. É a fonte única dos valores.',
+  incontroverso: 'Lançamento com o qual as duas partes concordaram. Concordar com um lançamento não é aceitar a proposta.'
 }
