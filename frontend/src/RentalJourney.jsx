@@ -201,12 +201,16 @@ export default function RentalCase({ caseData, roles, request, run, actorHeaders
   const [actingAs, setActingAs] = useState(roles.claimant ? 'claimant' : roles.respondent ? 'respondent' : null)
   const count = caseData?.rental_statements?.length || 0
   const docs = (caseData?.documents || []).map(d => d.id + d.response_status).join()
+  // Aceite, acordo, desistência e auto também mudam o que a visão diz.
+  const stage = [caseData?.status, caseData?.decision_acceptances?.length || 0,
+    caseData?.decision_record?.integrity?.basis_hash || '', caseData?.attestation?.attestation_hash || '',
+    (caseData?.conciliation_rounds || []).filter(r => r.agreement?.complete).length].join('|')
   useEffect(() => {
     if (!caseData?.id || !request) return
     let alive = true
     request(`/cases/${caseData.id}/rental/dispute`).then(data => { if (alive) setView(data) }).catch(() => {})
     return () => { alive = false }
-  }, [caseData?.id, count, docs, caseData?.manifest_locked])
+  }, [caseData?.id, count, docs, caseData?.manifest_locked, stage])
 
   async function submit(body) {
     const result = await run('Registrando...', () => request(`/cases/${caseData.id}/rental/statements`, {

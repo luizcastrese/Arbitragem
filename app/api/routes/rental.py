@@ -104,6 +104,10 @@ def record_statement(
     # Serializa as manifestações do caso: a sequência é contada a partir da
     # última gravada (no PostgreSQL, a linha do caso fica travada até o commit).
     db.query(type(case)).filter(type(case).id == case.id).with_for_update().first()
+    # Relê o caso já sob a trava: o que mudou enquanto a requisição esperava
+    # (desistência, acordo, aceite, outra manifestação) entra na verificação.
+    db.expire_all()
+    case = get_case(db, case.id)
     data = _case_data(case)
     _require_rental(data)
     _assert_open(data)

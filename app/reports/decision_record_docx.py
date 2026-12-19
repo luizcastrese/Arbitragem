@@ -162,6 +162,7 @@ STANCE_LABELS = {
     "concorda": "concorda", "contesta": "contesta", "esclarecer": "pede esclarecimento",
     "responde": "responde", "vincula": "vinculou documento", "desvincula": "retirou vínculo",
     "nao_se_aplica": "declarou que não se aplica", "insuficiente": "apontou insuficiência",
+    "suficiente": "considerou suficiente",
 }
 SCOPE_LABELS = {"fato": "fato", "interpretacao": "interpretação", "lancamento": "lançamento"}
 SCOPE_PHRASES = {"fato": "quanto ao fato", "interpretacao": "quanto à interpretação",

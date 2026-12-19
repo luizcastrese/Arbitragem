@@ -358,6 +358,10 @@ def test_closure_without_agreement_carries_points_and_statement_history(client, 
     _say(client, key, "claimant", stance="contesta", scope="interpretacao",
          text="A porta tem desgaste natural do uso.", **_line(view, 0, "porta"))
     _say(client, key, "claimant", target="checklist", item="contrato", stance="vincula", document_id=document_id)
+    _say(client, key, "respondent", target="checklist", item="contrato", stance="insuficiente",
+         text="Falta a página das assinaturas.")
+    _say(client, key, "respondent", target="checklist", item="contrato", stance="suficiente",
+         text="A página das assinaturas está no anexo.")
     response = client.post(f"/cases/{key}/withdraw-to-court",
                            json={"party": "respondent", "reason": "Prefiro levar ao juizado."},
                            headers=actor_headers(key, "respondent"))
@@ -367,7 +371,7 @@ def test_closure_without_agreement_carries_points_and_statement_history(client, 
     dispute = record["rental_dispute"]
     positions = {line["id"]: line["position"] for line in dispute["scenarios"][0]["lines"]}
     assert positions == {"caucao": "incontroverso", "porta": "contestado"}
-    assert len(dispute["statements"]) == 4
+    assert len(dispute["statements"]) == 6
     assert client.post("/decision-records/verify", json={"record": record}).json()["valid"] is True
     # Depois do encerramento, ninguém se manifesta mais; o histórico fica.
     assert _say(client, key, "claimant", stance="concorda", scope="fato",
@@ -377,4 +381,6 @@ def test_closure_without_agreement_carries_points_and_statement_history(client, 
     text = "\n".join(p.text for p in Document(io.BytesIO(docx.content)).paragraphs)
     assert "Histórico de manifestações" in text and "Controvertido" in text
     assert "{'" not in text  # nada de dicionário cru no documento
+    assert "considerou suficiente ·" in text
+    assert text.count("suficiente ·") == text.count("considerou suficiente ·")  # nunca a chave crua
     assert "Locatária Fictícia (Locatário) contesta quanto à interpretação · porta" in text
