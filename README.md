@@ -177,7 +177,7 @@ Limites respeitados pelo código (`app/domain/pathway.py`):
 - etapas idempotentes e documentos imutáveis após o lock;
 - modo seguro sem chave de modelo, sempre inconclusivo e encerrado de forma autônoma;
 - relatório final Word com o histórico completo, decisão, auditoria e hashes;
-- convites por e-mail transacional (SMTP) com fallback para log quando não configurado; quem convida também recebe o link para copiar ou mandar pelo WhatsApp (o link só serve à conta com o e-mail convidado e não confirma o e-mail); convite pendente pode ser reenviado, o que revoga o token anterior;
+- convites por e-mail transacional (SMTP) com fallback para log quando não configurado; quem convida também recebe o link para copiar ou mandar pelo WhatsApp (o link só serve à conta com o e-mail convidado, depois de confirmado); convite pendente pode ser reenviado, o que revoga o token anterior;
 - **avisos por e-mail dos atos e prazos** (`app/notifications/`): cada ato da trilha de auditoria que exige ação da outra parte vira um aviso (convite aceito, material para responder, rodada de conciliação, decisão com prazo de recurso, acatamento, árbitro, saída para a Justiça, prazos). O aviso nasce na mesma transação do ato, entra numa fila (`email_outbox`) e um despachante em segundo plano o envia com nova tentativa e espera crescente. Lembretes por inércia cobram o fim do prazo de recurso, o fim do prazo de reflexão, prazos vencendo ou vencidos, material sem resposta e convite perto de expirar. O e-mail nunca leva o teor do caso: diz o que houve, o que fazer, até quando, e aponta para `/ui/?case=<id>`;
 - **painel de operação** (`/ui/admin`, só `ADMIN_EMAILS`): visão geral do que pede atenção (etapas presas ou falhas, e-mails que não saíram, casos sem decisão de mérito, parados, leads novos), casos com linha do tempo e chamadas de modelo, fila de e-mails com reenvio, leads do piloto com situação e anotações, usuários (reenviar confirmação, desbloquear, suspender) e o registro de tudo o que a operação consultou ou alterou. Mostra metadados, nunca o teor dos casos; liberar uma etapa presa ou retomar a condução exige motivo e entra na trilha de auditoria do caso, visível às partes;
 - a contraparte lê o teor do material no painel (e o original, quando houver) antes de confirmar ciência e responder;
@@ -514,7 +514,7 @@ Para a matéria `consumer_banking_v1`, nenhum número da proposta nasce da IA:
 | `GET /cases/{id}/invitations` | Listar convites do caso (partes) |
 | `POST /cases/{id}/invitations` | Convidar participante por e-mail e papel; devolve também o link de aceite (copiar ou WhatsApp) |
 | `POST /cases/{id}/invitations/{invitation_id}/resend` | Reemitir convite pendente (revoga o token anterior) |
-| `POST /invitations/accept` | Aceitar convite na conta com o e-mail convidado (não confirma o e-mail: a verificação segue o fluxo normal) |
+| `POST /invitations/accept` | Aceitar convite na conta com o e-mail convidado; quando a verificação de e-mail é exigida, a conta precisa ter confirmado o endereço antes |
 | `GET /cases/{id}/deadlines` | Listar a agenda processual |
 | `POST /cases/{id}/deadlines` | Criar prazo e notificações |
 | `POST /cases/{id}/deadlines/{deadline_id}/complete` | Marcar o prazo como cumprido |

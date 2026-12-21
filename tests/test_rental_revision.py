@@ -191,3 +191,79 @@ def test_final_pdf_is_restricted_to_case_members(client, monkeypatch):
     outsider = register_user(client, "Pessoa Fictícia", "ficticia@example.com")
     denied = client.get(f"/cases/{key}/decision-record.pdf", headers={"X-Session-Token": outsider["session_token"]})
     assert denied.status_code == 403
+
+
+def test_final_pdf_never_drops_content_at_page_breaks():
+    """Quebras de página em qualquer ponto não podem engolir texto.
+
+    O motor de layout já perdeu blocos inteiros (a assinatura de uma parte, a
+    natureza do documento) quando um bloco se partia entre páginas. Varia o
+    tamanho do conteúdo para a quebra cair em cada seção.
+    """
+    from app.reports.decision_record_pdf import build_decision_record_pdf
+
+    for count in range(0, 40, 3):
+        lines = [dict(id=f"item{i}", label="reparo", side="débito", status="comprovado", result=1000 + i,
+                      display=f"R$ {10 + i},00", position="contestado" if i % 2 else "incontroverso",
+                      position_label="", contested_scopes=["fato"] if i % 2 else [], issue=None)
+                 for i in range(count)]
+        record = {
+            "case_id": "caso", "case_title": "Acerto de saída", "record_number": 1, "record_hash": "ab" * 32,
+            "issued_at_utc": "2026-12-21T12:00:00+00:00", "signature_algorithm": "HMAC-SHA256",
+            "parties": {party: {"name": name, "consent": {"accepted_at": "2026-12-20T12:00:00+00:00"}}
+                        for party, name in (("claimant", "Locatária Fictícia"), ("respondent", "Locador Fictício"))},
+            "outcome": {"kind": "agreement", "conclusion_label": "Acordo", "summary": "Acordo entre as partes."},
+            "agreement": {"round_number": 2, "terms": ["Termo único."],
+                          "accepted_at": {"claimant": "2026-12-21T11:00:00+00:00",
+                                          "respondent": "2026-12-21T11:30:00+00:00"},
+                          "rental_memory": {"scenarios": [{"tenant": "claimant", "net": 1000, "credits": 2000,
+                                                          "debits": 1000, "premise": "Única", "lines": lines,
+                                                          "pending": []}]}},
+            "rental_dispute": {"scenarios": [{"index": 0, "premise": "Única", "lines": lines,
+                                              "roles": {"claimant": "locatário", "respondent": "locador"},
+                                              "uncontested_balance": 0}]},
+            "legal_effect": {"instrument_label": "Termo de acordo", "next_steps": ["Pagar em 10 dias."]},
+            "legal_notice": "Natureza do documento.",
+        }
+        content = build_decision_record_pdf(record).getvalue()
+        text = " ".join(" ".join(page.get_text() for page in pymupdf.open("pdf", content)).split())
+        text = text.replace("\ufb01", "fi")
+        for expected in ("Resumo do saldo", "Termos aceitos", "Assinatura de Locatária Fictícia",
+                         "Assinatura de Locador Fictício", "Próximos passos", "Natureza deste documento",
+                         "Autenticidade", "ab" * 32, *(f"item{i} " for i in range(count))):
+            assert expected in text + " ", (count, expected)
+        assert text.count("Aceitou a proposta em") == 2, count
+
+
+def test_ai_round_never_overwrites_a_round_added_while_it_was_generated(client, monkeypatch):
+    """A rodada da IA é gerada com uma foto das rodadas anteriores. Se outra
+    rodada entrar nesse meio tempo, a da IA é descartada, não sobrescreve."""
+    import json
+
+    from app.api.routes import stages
+    from app.db.repository import get_case
+    from app.db.session import get_db
+    from app.main import app
+    from test_api import steward_headers
+
+    key = _open_single(client, monkeypatch)
+    view = client.get(f"/cases/{key}/rental/dispute").json()
+    _say(client, key, "claimant", stance="contesta", scope="lancamento",
+         text="A porta já estava assim na vistoria de entrada.", **_line(view, 0, "porta"))
+    original = stages.assess_conciliation
+
+    def slow_round(context, round_number):
+        db = next(app.dependency_overrides[get_db]())
+        case = get_case(db, key)
+        rounds = json.loads(case.conciliation_json or "[]")
+        case.conciliation_json = json.dumps([*rounds, {"round_number": len(rounds) + 1, "kind": "rental_revision",
+                                                       "possible_terms": ["Proposta revisada."]}])
+        db.commit()
+        return original(context, round_number)
+
+    monkeypatch.setattr(stages, "assess_conciliation", slow_round)
+    result = client.post(f"/cases/{key}/conciliation?wait=120", headers=steward_headers())
+    assert result.status_code == 200, result.text
+    rounds = client.get(f"/cases/{key}").json()["conciliation_rounds"]
+    assert [r["round_number"] for r in rounds] == [1]
+    assert rounds[0]["kind"] == "rental_revision"

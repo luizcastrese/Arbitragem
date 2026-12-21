@@ -48,7 +48,7 @@ from app.db.repository import (
 from app.db.session import get_db
 from app.documents.chunker import chunk_text
 from app.documents.embeddings import build_embedding
-from app.documents.reader import PDF, UnreadableFile, media_type_of, read_upload
+from app.documents.reader import OCR_MAX_PAGES, PDF, UnreadableFile, media_type_of, read_upload
 from app.documents.storage import StorageError, get_document_storage
 from app.schemas import AddDocumentRequest, EvidenceActionRequest
 
@@ -187,6 +187,11 @@ async def _upload(
     except UnreadableFile as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    # O OCR leva segundos: o caso pode ter sido travado ou encerrado nesse
+    # meio tempo. Relê antes de gravar.
+    db.expire_all()
+    case = _case_or_404(db, case_id)
+    _assert_procedure_open(case)
     document = _process_document(
         db,
         case,
@@ -203,6 +208,21 @@ async def _upload(
     )
     _reopen_submission_if_ready(db, case_id, submitted_by)
     legible = reading.text_source in ("texto", "ocr")
+    warning = None if legible else (
+        "Não encontramos texto legível neste arquivo. A Valinor não interpreta "
+        "imagens: escreva na legenda ou num documento de texto o que ele mostra."
+    )
+    if legible and reading.unread_pages:
+        # Leitura parcial nunca passa como leitura completa.
+        warning = (
+            "Parte do arquivo ficou sem texto e não entra na análise: "
+            f"página(s) {_pages(reading.unread_pages)}."
+        )
+        if reading.skipped_pages:
+            warning += (
+                f" As páginas {_pages(reading.skipped_pages)} passaram do limite de "
+                f"{OCR_MAX_PAGES} páginas com leitura automática por arquivo: divida o PDF e envie o resto."
+            )
     return {
         "message": "Arquivo processado",
         "document": document,
@@ -211,11 +231,13 @@ async def _upload(
         "text_source_label": TEXT_SOURCE_LABELS[reading.text_source],
         "ocr_pages": reading.ocr_pages,
         "legible": legible,
-        "warning": None if legible else (
-            "Não encontramos texto legível neste arquivo. A Valinor não interpreta "
-            "imagens: escreva na legenda ou num documento de texto o que ele mostra."
-        ),
+        "unread_pages": reading.unread_pages,
+        "warning": warning,
     }
+
+
+def _pages(numbers) -> str:
+    return ", ".join(str(number) for number in numbers)
 
 
 @router.post("/cases/{case_id}/documents/pdf", status_code=201)

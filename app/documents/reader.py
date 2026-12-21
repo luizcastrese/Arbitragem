@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import List, Optional
 
@@ -27,6 +27,10 @@ SIGNATURES = ((b"%PDF-", PDF), (b"\xff\xd8\xff", JPEG), (b"\x89PNG\r\n\x1a\n", P
 
 # Página com menos caracteres que isso é tratada como imagem escaneada.
 MIN_PAGE_TEXT = 20
+# Página coberta por imagem e com pouco texto (cabeçalho, rodapé, número de
+# página sobre um scan) também passa pelo OCR.
+SCAN_COVERAGE = 0.5
+SCAN_MAX_TEXT = 200
 # Limites para o OCR não virar gargalo: páginas por PDF, lado máximo da
 # imagem renderizada e tamanho da foto em megapixels.
 OCR_MAX_PAGES = 20
@@ -52,6 +56,10 @@ class Reading:
     text_source: str  # texto | ocr | legenda | sem_texto
     ocr_pages: List[int]
     preview: str
+    # Páginas que ficaram sem texto num PDF que, no resto, foi lido: em
+    # branco, ilegíveis para o OCR ou além do limite de páginas com OCR.
+    unread_pages: List[int] = field(default_factory=list)
+    skipped_pages: List[int] = field(default_factory=list)
 
 
 def media_type_of(filename: str, data: bytes) -> str:
@@ -97,6 +105,19 @@ def _legible(text: Optional[str]) -> bool:
     return bool(text) and len(text.strip()) >= MIN_PAGE_TEXT
 
 
+def _looks_scanned(page, text: str) -> bool:
+    if not _legible(text):
+        return True
+    if len(text.strip()) >= SCAN_MAX_TEXT:
+        return False
+    try:
+        area = abs(page.rect) or 1
+        covered = sum(abs(pymupdf.Rect(info["bbox"]) & page.rect) for info in page.get_image_info())
+    except Exception:
+        return False
+    return covered / area >= SCAN_COVERAGE
+
+
 def _image_size(data: bytes, media_type: str) -> tuple[int, int]:
     """Largura e altura lidas do cabeçalho, sem decodificar a imagem."""
     if media_type == PNG:
@@ -130,25 +151,38 @@ def read_pdf(data: bytes, caption: str = "") -> Reading:
         document = pymupdf.open(stream=data, filetype="pdf")
     except Exception as exc:
         raise UnreadableFile(f"Falha ao ler PDF: {type(exc).__name__}") from exc
-    pages, ocr_pages, legible = [], [], False
+    pages, ocr_pages, unread, skipped, attempts, legible = [], [], [], [], 0, False
     for number, page in enumerate(document, start=1):
         text = page.get_text("text")
-        if not _legible(text) and len(ocr_pages) < OCR_MAX_PAGES:
-            scanned = _try_ocr(page)
-            if _legible(scanned):
-                text = scanned
-                ocr_pages.append(number)
+        if _looks_scanned(page, text):
+            # O limite conta tentativas, não acertos: páginas em branco também
+            # custam uma passada de OCR.
+            if attempts < OCR_MAX_PAGES and ocr_available():
+                attempts += 1
+                scanned = _try_ocr(page)
+                # O OCR lê a página inteira, cabeçalho incluído: fica com ele
+                # quando rende mais texto que o embutido.
+                if _legible(scanned) and len(scanned.strip()) > len(text.strip()):
+                    text = scanned
+                    ocr_pages.append(number)
+            elif ocr_available():
+                skipped.append(number)
+        if not text.strip():
+            unread.append(number)
         legible = legible or bool(text.strip())
         marker = f"--- Page {number} (OCR) ---" if number in ocr_pages else f"--- Page {number} ---"
+        if number in skipped and not text.strip():
+            text = "[Página não lida: limite de páginas com OCR atingido.]"
         pages.append(f"\n{marker}\n{text}")
     body = "\n".join(pages).strip()
     if not legible:
         source = "legenda" if caption else "sem_texto"
         body = "\n".join(filter(None, [body, NO_TEXT_NOTICE]))
+        unread, skipped = [], []  # o aviso do documento inteiro já cobre
     else:
         source = "ocr" if ocr_pages else "texto"
     content = "\n\n".join(filter(None, [_caption_block(caption), body]))
-    return Reading(content, PDF, source, ocr_pages, content[:1000])
+    return Reading(content, PDF, source, ocr_pages, content[:1000], unread, skipped)
 
 
 def read_image(data: bytes, media_type: str, filename: str, caption: str = "") -> Reading:

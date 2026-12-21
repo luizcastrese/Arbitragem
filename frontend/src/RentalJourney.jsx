@@ -191,8 +191,9 @@ function ChecklistUpload({ item, onUpload, busy }) {
     event.preventDefault()
     if (!file) return
     const result = await onUpload(item, file, caption.trim())
-    if (result?.ok) {
-      setNotice(result.warning ? { tone: 'warning', text: result.warning } : { tone: 'ok', text: result.message })
+    if (result?.ok || result?.uploaded) {
+      const text = [result.ok ? '' : result.message, result.warning || (result.ok ? result.message : '')].filter(Boolean).join(' ')
+      setNotice({ tone: result.warning || !result.ok ? 'warning' : 'ok', text })
       reset()
     }
   }
@@ -340,10 +341,16 @@ export default function RentalCase({ caseData, roles, request, run, actorHeaders
       }
     })
     if (result) { setView(result); setViewError('') }
+    // Se o arquivo entrou mas o vínculo falhou, ele não pode ser reenviado:
+    // viraria um segundo documento. O aviso de texto ilegível vale de todo jeito.
+    const documentId = uploaded?.document?.id
     return {
       ok: Boolean(result),
+      uploaded: Boolean(documentId),
       warning: uploaded?.warning || null,
-      message: uploaded ? `${uploaded.document?.id} vinculado. ${uploaded.text_source_label || ''}.` : ''
+      message: result
+        ? `${documentId} vinculado. ${uploaded?.text_source_label || ''}.`
+        : documentId ? `${documentId} entrou no caso sem vínculo: use “Registrar…” → Vincular documento.` : ''
     }
   }
 

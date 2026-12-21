@@ -253,6 +253,15 @@ def test_both_parties_accept_and_the_decision_becomes_an_agreement(client):
     assert client.post("/decision-records/verify", json={"record": record}).json()["valid"] is True
     docx = client.get(f"/cases/{case_id}/decision-record.docx", headers=actor_headers(case_id, "claimant"))
     assert docx.status_code == 200
+    # O termo em PDF traz o dispositivo aceito e o aceite de cada parte.
+    pdf = client.get(f"/cases/{case_id}/decision-record.pdf", headers=actor_headers(case_id, "claimant"))
+    assert pdf.status_code == 200
+    import pymupdf
+    text = " ".join(" ".join(page.get_text() for page in pymupdf.open("pdf", pdf.content)).split())
+    operative = " ".join(str(record["decision"]["operative_text"]).split())
+    assert "Dispositivo da decisão" in text
+    assert operative[:60] in text
+    assert text.count("Aceitou a proposta fundamentada em") == 2
 
     events = [e["event_type"] for e in client.get(f"/cases/{case_id}/audit").json()["events"]]
     assert events.count("decision_accepted") == 2

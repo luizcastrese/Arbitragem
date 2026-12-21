@@ -218,6 +218,15 @@ def assess_case_conciliation(
             term = operative(memory)
             conciliation["possible_terms"] = [term] if term else []
             conciliation["calculation"].update(status="rental", sha256=canonical_hash(memory))
+        # A rodada leva tempo para ser gerada. Se outra entrou nesse meio tempo
+        # (a proposta revisada pedida por uma parte, por exemplo), esta não a
+        # sobrescreve nem sai com número repetido: a mais nova prevalece.
+        job_db.expire_all()
+        job_case = get_case(job_db, case_id)
+        current = case_to_dict(job_case, include_content=False, include_embeddings=False)["conciliation_rounds"]
+        if len(current) != len(rounds):
+            _continue_steward(job_db, case_id)
+            return current[-1]
         updated_rounds = [*rounds, conciliation]
         save_stage(
             job_db,

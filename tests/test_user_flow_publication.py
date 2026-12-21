@@ -75,44 +75,46 @@ def test_invitation_link_is_returned_to_the_inviter_in_production(client, monkey
     assert resent.json()["acceptance_token"] not in ("", token)
 
 
-def test_shared_invitation_link_does_not_verify_the_email_in_production(client, monkeypatch):
-    """Quem convidou tem o link; aceitá-lo não pode comprovar o e-mail alheio.
+def test_shared_invitation_link_needs_a_confirmed_email_in_production(client, monkeypatch):
+    """O link circula fora do e-mail; apresentá-lo não prova a caixa de e-mail.
 
-    A conta convidada entra no caso, mas só pratica atos depois de confirmar
-    o endereço pelo fluxo normal de verificação.
+    Quem viu o link e criou a conta com o e-mail convidado não entra no caso
+    (nem lê os autos) enquanto não confirmar o endereço. Aceitar também não
+    confirma o e-mail. Depois da confirmação, o mesmo link vale.
     """
+    from app.db.access_repository import mark_email_verified
+    from app.db.models import User
+    from app.db.session import get_db
+    from app.main import app
+
     _production(monkeypatch)
     claimant = register_user(client, "Cliente Carlos", "cliente@example.com")
     case_id, invitation = open_case_between(client, claimant, "empresa@example.com")
     _production(monkeypatch, verification=True)
+    token = invitation["acceptance_token"]
 
     # Outra conta, mesmo com o link, não aceita o convite feito a outro e-mail.
     intruder = register_user(client, "Outra Pessoa", "outra@example.com")
-    refused = client.post(
-        "/invitations/accept",
-        headers={"X-Session-Token": intruder["session_token"]},
-        json={"token": invitation["acceptance_token"]},
-    )
+    db = next(app.dependency_overrides[get_db]())
+    mark_email_verified(db, db.query(User).filter(User.email == "outra@example.com").one())
+    refused = client.post("/invitations/accept", headers={"X-Session-Token": intruder["session_token"]},
+                          json={"token": token})
     assert refused.status_code == 409
 
     company = register_user(client, "Empresa Delta", "empresa@example.com")
-    accepted = client.post(
-        "/invitations/accept",
-        headers={"X-Session-Token": company["session_token"]},
-        json={"token": invitation["acceptance_token"]},
-    )
+    unverified = client.post("/invitations/accept", headers={"X-Session-Token": company["session_token"]},
+                             json={"token": token})
+    assert unverified.status_code == 403
+    assert "Confirme seu e-mail" in unverified.json()["detail"]
+    assert client.get(f"/cases/{case_id}", headers={"X-Session-Token": company["session_token"]}).status_code == 403
+    me = client.get("/auth/me", headers={"X-Session-Token": company["session_token"]}).json()
+    assert me["email_verified"] is False  # tentar aceitar não confirma nada
+
+    mark_email_verified(db, db.query(User).filter(User.email == "empresa@example.com").one())
+    accepted = client.post("/invitations/accept", headers={"X-Session-Token": company["session_token"]},
+                           json={"token": token})
     assert accepted.status_code == 200, accepted.text
-    me = client.get("/auth/me", headers={"X-Session-Token": company["session_token"]})
-    assert me.status_code == 200
-    assert me.json()["email_verified"] is False
-    # Entrou no caso, mas não pratica atos antes de confirmar o e-mail.
-    blocked = client.post(
-        f"/cases/{case_id}/consent",
-        headers={"X-Actor-Token": company["session_token"]},
-        json={"party": "respondent", "accepted": True},
-    )
-    assert blocked.status_code == 403
-    assert "Confirme seu e-mail" in blocked.json()["detail"]
+    assert client.get(f"/cases/{case_id}", headers={"X-Session-Token": company["session_token"]}).status_code == 200
 
 
 def test_invitation_can_be_reissued_when_the_link_is_lost(client):

@@ -185,3 +185,55 @@ def test_photo_links_to_the_rental_checklist(client, monkeypatch, fake_ocr):
     assert linked.status_code == 201, linked.text
     item = next(i for i in linked.json()["checklist"] if i["key"] == "fotos")
     assert [doc["id"] for doc in item["documents"]] == [document_id]
+
+
+def _mixed_pdf(scanned_pages):
+    """Primeira página com texto; as seguintes só com a imagem da página."""
+    document = pymupdf.open()
+    document.new_page(width=420, height=160).insert_text((20, 80), "Laudo de vistoria de saída, página de texto")
+    for _ in range(scanned_pages):
+        page = document.new_page(width=420, height=160)
+        page.insert_image(page.rect, stream=_picture())
+    return document.tobytes()
+
+
+def test_ocr_limit_counts_attempts_and_partial_reading_is_reported(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(reader, "ocr_available", lambda: True)
+    monkeypatch.setattr(reader, "ocr_page", lambda page: calls.append(page) or "")  # páginas ilegíveis
+    monkeypatch.setattr(reader, "OCR_MAX_PAGES", 2)
+    reading = reader.read_upload("vistoria.pdf", _mixed_pdf(4), "")
+    assert len(calls) == 2  # o limite vale para tentativas, não para acertos
+    assert reading.text_source == "texto"
+    assert reading.unread_pages == [2, 3, 4, 5] and reading.skipped_pages == [4, 5]
+
+
+def test_upload_warns_when_some_pages_were_not_read(client, fake_ocr, monkeypatch):
+    monkeypatch.setattr(reader, "OCR_MAX_PAGES", 1)
+    case_id = create_case(client)["id"]
+    response = _upload(client, case_id, "vistoria.pdf", _mixed_pdf(2), "application/pdf")
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["text_source"] == "ocr" and body["legible"] is True
+    assert body["unread_pages"] == [3]
+    assert "página(s) 3" in body["warning"] and "limite" in body["warning"]
+    assert "limite de páginas com OCR atingido" in _content(client, case_id, body["document"]["id"])
+
+
+def test_scanned_page_with_a_text_header_still_goes_through_ocr(fake_ocr):
+    document = pymupdf.open()
+    page = document.new_page(width=420, height=300)
+    page.insert_image(pymupdf.Rect(0, 40, 420, 300), stream=_picture())
+    page.insert_text((20, 20), "Imobiliária Fictícia · Laudo de vistoria · página 1")
+    reading = reader.read_upload("vistoria.pdf", document.tobytes(), "")
+    assert reading.text_source == "ocr" and reading.ocr_pages == [1]
+    assert PHRASE in reading.content
+
+
+def test_text_pdf_with_a_small_logo_does_not_go_through_ocr(fake_ocr):
+    document = pymupdf.open()
+    page = document.new_page(width=420, height=300)
+    page.insert_image(pymupdf.Rect(10, 10, 60, 40), stream=_picture())
+    page.insert_text((20, 80), "Contrato de locação residencial")
+    reading = reader.read_upload("contrato.pdf", document.tobytes(), "")
+    assert reading.text_source == "texto" and not fake_ocr

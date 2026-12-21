@@ -274,14 +274,24 @@ def accept_case_invitation(
     db: Session = Depends(get_db),
 ):
     user = _session_user_or_401(db, x_session_token)
+    # O link também circula fora do e-mail (copiar, WhatsApp). Só quem
+    # comprovou o controle do endereço convidado entra no caso: sem isso, quem
+    # visse o link poderia criar a conta com o e-mail alheio e ler os autos.
+    if ctx.settings.email_verification_required and not user.email_verified_at:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Confirme seu e-mail antes de aceitar o convite: abra o link de "
+                "confirmação que enviamos para o seu endereço e depois volte a este "
+                "convite. Ele continua válido."
+            ),
+        )
     try:
         invitation = accept_invitation(db, payload.token, user)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    # O link do convite também é entregue a quem convidou (copiar, WhatsApp),
-    # então apresentá-lo não prova o controle da caixa de e-mail. A conta
-    # convidada confirma o endereço pelo fluxo normal de verificação antes de
-    # praticar atos no procedimento.
+    # Apresentar o link não confirma o e-mail: ele também é entregue a quem
+    # convidou. A confirmação vem do fluxo normal de verificação, exigida acima.
     case = _case_or_404(db, invitation.case_id)
     append_audit(
         db,

@@ -40,23 +40,28 @@ GROUPS = (
 
 SCOPES = {"fato": "fato", "interpretacao": "interpretação", "lancamento": "lançamento"}
 
+# Atenção: o motor de layout do MuPDF perde conteúdo quando um bloco com
+# padding se parte entre duas páginas. Espaçamento interno vai nos filhos
+# (margin), nunca em padding de div. Ver test_final_pdf_never_drops_content.
 CSS = """
 * { font-family: sans-serif; }
 body { font-size: 10px; line-height: 1.4; color: #1d2a24; }
 h1 { font-size: 17px; color: #0f5132; margin: 0 0 2px 0; }
-h2 { font-size: 12px; color: #0f5132; margin: 14px 0 4px 0; border-bottom: 1px solid #cfe0d6; padding-bottom: 2px; }
+h2 { font-size: 12px; color: #0f5132; margin: 14px 0 4px 0; border-bottom: 1px solid #cfe0d6; }
 h3 { font-size: 10.5px; margin: 8px 0 2px 0; }
 p { margin: 0 0 5px 0; }
 .kicker { font-size: 8px; color: #5d6b64; letter-spacing: 1px; text-transform: uppercase; }
 .muted { color: #5d6b64; font-size: 8.5px; }
-.callout { border: 1px solid #8fbfa3; border-left: 4px solid #0f5132; padding: 7px; margin: 8px 0; }
+.callout { border: 1px solid #8fbfa3; border-left: 4px solid #0f5132; margin: 8px 0; }
+.callout p { margin: 5px 8px; }
 .warning { border: 1px solid #e0b860; border-left: 4px solid #b7791f; }
 .big { font-size: 13px; font-weight: bold; }
 .line { margin: 0 0 3px 0; }
 .value { font-weight: bold; }
 .excluded { color: #8a5a00; }
-.party { border: 1px solid #cfd8d3; padding: 7px; margin: 6px 0; }
-.sign { margin-top: 18px; border-top: 1px solid #1d2a24; padding-top: 2px; font-size: 8px; color: #5d6b64; }
+.party { border: 1px solid #cfd8d3; margin: 6px 0; }
+.party p { margin: 4px 8px; }
+.party p.sign { margin: 18px 8px 6px 8px; border-top: 1px solid #1d2a24; font-size: 8px; color: #5d6b64; }
 .hash { font-family: monospace; font-size: 7px; color: #0f5132; }
 """
 
@@ -223,6 +228,30 @@ def _terms(record: Dict[str, Any]) -> List[str]:
     return parts
 
 
+def _decision(record: Dict[str, Any]) -> List[str]:
+    """Dispositivo da decisão (ou proposta fundamentada): o que as partes
+    aceitam quando acatam a decisão, com prazos e obrigações."""
+    kind = (record.get("outcome") or {}).get("kind")
+    decision = record.get("decision") or {}
+    if kind not in ("decision", "no_merit_decision") or not decision:
+        return []
+    rental = bool(_memory(record))
+    title = "Proposta fundamentada" if rental else "Dispositivo da decisão"
+    parts = [f"<h2>{_e(title)}</h2>"]
+    if decision.get("outcome_label"):
+        parts.append(f"<p><b>{_e(decision['outcome_label'])}</b></p>")
+    if decision.get("operative_text"):
+        parts += [f"<p>{_e(paragraph)}</p>" for paragraph in str(decision["operative_text"]).split("\n") if paragraph.strip()]
+    remedy = decision.get("remedy_calculation") or {}
+    if remedy.get("result_minor_units") is not None:
+        parts.append(f"<p>Valor apurado: <b>{_e(format_money(remedy['result_minor_units'], remedy.get('currency')))}</b></p>")
+    reasons = [item.get("label") for item in decision.get("abstention_reasons") or [] if item.get("label")]
+    if kind == "no_merit_decision" and reasons:
+        parts.append("<p>Motivos da abstenção:</p>")
+        parts += [f"<p>• {_e(reason)}</p>" for reason in reasons]
+    return parts
+
+
 def _acceptances(record: Dict[str, Any], roles: Dict[str, str]) -> Dict[str, List[str]]:
     """O que cada parte aceitou, e quando. Vai no bloco de assinatura dela."""
     kind = (record.get("outcome") or {}).get("kind")
@@ -289,7 +318,7 @@ def _closing(record: Dict[str, Any]) -> List[str]:
 def render_html(record: Dict[str, Any]) -> str:
     roles = _roles(record)
     sections = (_header(record, roles) + _balance(record, roles) + _lines(record)
-                + _terms(record) + _signatures(record, roles) + _closing(record))
+                + _terms(record) + _decision(record) + _signatures(record, roles) + _closing(record))
     return "<body>" + "".join(sections) + "</body>"
 
 
