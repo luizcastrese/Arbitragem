@@ -105,17 +105,22 @@ def _legible(text: Optional[str]) -> bool:
     return bool(text) and len(text.strip()) >= MIN_PAGE_TEXT
 
 
+def _image_coverage(page) -> float:
+    """Fração da página coberta por imagens (0 quando não há nenhuma)."""
+    try:
+        area = abs(page.rect) or 1
+        covered = sum(abs(pymupdf.Rect(info["bbox"]) & page.rect) for info in page.get_image_info())
+    except Exception:
+        return 0.0
+    return covered / area
+
+
 def _looks_scanned(page, text: str) -> bool:
     if not _legible(text):
         return True
     if len(text.strip()) >= SCAN_MAX_TEXT:
         return False
-    try:
-        area = abs(page.rect) or 1
-        covered = sum(abs(pymupdf.Rect(info["bbox"]) & page.rect) for info in page.get_image_info())
-    except Exception:
-        return False
-    return covered / area >= SCAN_COVERAGE
+    return _image_coverage(page) >= SCAN_COVERAGE
 
 
 def _normalized(text: str) -> str:
@@ -183,15 +188,16 @@ def read_pdf(data: bytes, caption: str = "") -> Reading:
             if _legible(scanned):
                 ocr_pages.append(number)
                 text = _merge_ocr(text, scanned)
-            else:
+            elif _image_coverage(page) > 0:
                 # Sem OCR legível, o corpo da página escaneada ficou de fora,
-                # mesmo que sobre um cabeçalho ou uma legenda embutida.
+                # mesmo que sobre um cabeçalho ou uma legenda embutida. Página
+                # curta sem imagem nenhuma (assinatura, "fim") foi lida inteira.
                 body_read = False
         if not body_read or not text.strip():
             unread.append(number)
         legible = legible or bool(text.strip())
         marker = f"--- Page {number} (OCR) ---" if number in ocr_pages else f"--- Page {number} ---"
-        if number in skipped:
+        if number in skipped and number in unread:
             text = "\n".join(filter(None, [text.strip(), "[Página não lida: limite de páginas com OCR atingido.]"]))
         pages.append(f"\n{marker}\n{text}")
     body = "\n".join(pages).strip()

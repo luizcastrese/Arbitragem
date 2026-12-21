@@ -270,3 +270,16 @@ def test_header_page_past_the_ocr_limit_is_marked_and_warned(monkeypatch, fake_o
     assert reading.unread_pages == [1] and reading.skipped_pages == [1]
     assert "Foto 3: banheiro social" in reading.content
     assert "limite de páginas com OCR atingido" in reading.content
+
+
+@pytest.mark.parametrize("ocr_limit", [None, 0])
+def test_short_text_page_without_images_counts_as_read(monkeypatch, no_ocr, ocr_limit):
+    if ocr_limit is not None:
+        monkeypatch.setattr(reader, "ocr_available", lambda: True)
+        monkeypatch.setattr(reader, "OCR_MAX_PAGES", ocr_limit)
+    document = pymupdf.open()
+    document.new_page(width=420, height=300).insert_text((20, 80), "Contrato de locação residencial, cláusulas 1 a 12")
+    document.new_page(width=420, height=300).insert_text((20, 80), "Fim.")
+    reading = reader.read_upload("contrato.pdf", document.tobytes(), "")
+    assert reading.text_source == "texto" and reading.unread_pages == []
+    assert "Fim." in reading.content and "limite de páginas" not in reading.content

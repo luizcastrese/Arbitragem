@@ -324,7 +324,14 @@ export default function App() {
   function clearInvite() {
     try { window.localStorage.removeItem('valinor.invite') } catch { /* sem armazenamento local */ }
     setInviteToken('')
-    window.history.replaceState({}, '', window.location.pathname)
+    // Tira só o convite da URL: outro parâmetro (confirmação de e-mail, caso)
+    // pode ainda não ter sido lido.
+    const params = new URLSearchParams(window.location.search)
+    if (params.has('invite')) {
+      params.delete('invite')
+      const query = params.toString()
+      window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`)
+    }
   }
 
   async function loadCase(caseId) {
