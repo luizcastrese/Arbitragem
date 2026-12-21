@@ -107,6 +107,7 @@ def build_pathway(
     consumer_party: Optional[str] = None,
     creator_role: str = "claimant",
     counsel_bar_number: Optional[str] = None,
+    tenant_party: Optional[str] = None,
 ) -> Dict[str, Any]:
     if entry_point not in ENTRY_POINTS:
         raise PathwayError("Via desconhecida: use pre_litigation ou pending_lawsuit.")
@@ -141,7 +142,11 @@ def build_pathway(
     counsel = {}
     if counsel_bar_number:
         counsel[creator_role] = {"bar_number": normalize_bar_number(counsel_bar_number)}
+    if tenant_party and matter_framework_id != RENTAL_EXIT:
+        raise PathwayError("Inquilino e proprietário só se aplicam ao acerto de locação.")
+    declared = {"tenant_party": tenant_party} if tenant_party else {}
     return {
+        **declared,
         "entry_point": entry_point,
         "lawsuit": lawsuit,
         "matter_framework_id": matter_framework_id,

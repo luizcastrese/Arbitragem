@@ -1584,3 +1584,8 @@ a.button { text-decoration: none; }
 .now-actions .invite-share { flex: 1 1 100%; }
 /* O nome na conta não é um botão redondo de ícone. */
 .account-chip > .account-chip-open { width: auto; min-width: 0; display: inline-flex; color: inherit; background: transparent; border-radius: 8px; }
+.relation-choice { border: 0; margin: 0; padding: 0; }
+.relation-choice legend { margin-bottom: 6px; font-weight: 700; }
+.relation-choice label { min-height: 44px; align-items: center !important; flex-wrap: wrap; }
+.relation-line { margin: 12px 0; font-size: 14px; line-height: 1.55; }
+.relation-line .link-button { display: block; margin-top: 4px; }

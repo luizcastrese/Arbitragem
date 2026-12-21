@@ -62,6 +62,12 @@ export function documentsToAnswer(caseData, me) {
   ))
 }
 
+function relationNote(caseData, me) {
+  const tenant = caseData.pathway?.tenant_party
+  if (!tenant) return ''
+  return `Você está como ${tenant === me ? 'inquilino' : 'proprietário'} neste acerto. Se estiver errado, troque em “Participação e termos” antes de aceitar. `
+}
+
 function draftTask(caseData, view, me, skipped) {
   const you = other(me)
   const theirName = caseData[you]
@@ -79,7 +85,7 @@ function draftTask(caseData, view, me, skipped) {
   if (!caseData.consent?.[me]?.accepted) {
     return {
       key: 'aderir', who: 'me', title: 'Confirme que você quer participar',
-      text: 'Informe seu CPF ou CNPJ e aceite os termos. Isso não é aceitar nenhum valor: a proposta vem depois, e você decide.'
+      text: `${relationNote(caseData, me)}Informe seu CPF ou CNPJ e aceite os termos. Isso não é aceitar nenhum valor: a proposta vem depois, e você decide.`
     }
   }
   if (!invited && !skipped.includes('convidar')) return invite

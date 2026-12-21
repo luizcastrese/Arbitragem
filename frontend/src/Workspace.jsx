@@ -47,7 +47,7 @@ import {
   steps,
   userHasRole
 } from './shared.js'
-import { EstimateReminder } from './Estimate.jsx'
+import { EstimateReminder, readEstimate } from './Estimate.jsx'
 import PaymentCard from './Payment.jsx'
 import CalculationCard, { CALCULATION_MATTERS, MemoryTable, ProposalPanel } from './Calculation.jsx'
 import { AttachChecklist, BatchContradictory, RefuseProposal } from './Pilot.jsx'
@@ -146,6 +146,8 @@ export default function Workspace({
 }
 
 function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '', userName = '' }) {
+  // A calculadora da abertura já perguntou o lado: aproveita.
+  const [side, setSide] = useState(() => readEstimate()?.side || '')
   // Locação residencial é o fluxo principal; as outras matérias ficam numa
   // opção secundária, recolhida, para quem precisar delas.
   const [matterId, setMatterId] = useState(RENTAL_EXIT)
@@ -208,6 +210,18 @@ function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '', use
               <option value="respondent">Reclamada (a outra parte)</option>
             </select>
           </label>
+        )}
+        {rental && (
+          <fieldset className="scope-choice relation-choice full-row">
+            <legend>Você é o</legend>
+            {[['tenant', 'Inquilino', 'Quem alugou e está saindo'], ['landlord', 'Proprietário', 'O dono do imóvel']].map(([value, label, hint]) => (
+              <label key={value} className={side === value ? 'active' : ''}>
+                <input type="radio" name="side" value={value} checked={side === value} onChange={() => setSide(value)} required />
+                <strong>{label}</strong>
+                <small>{hint}</small>
+              </label>
+            ))}
+          </fieldset>
         )}
         {rental && titleField}
         <div className="field counsel-field">
@@ -1713,6 +1727,14 @@ function ConsentPanel({ caseData, busy, run, request, actorHeaders, roles, terms
     }
   ]
 
+  const tenant = rental ? pathway.tenant_party : null
+  const me = roles.claimant ? 'claimant' : roles.respondent ? 'respondent' : null
+  const flip = () => run('Corrigindo os papéis...', () => request(`/cases/${caseData.id}/rental/roles`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...actorHeaders(caseData.id, me) },
+    body: JSON.stringify({ party: me, tenant_party: tenant === 'claimant' ? 'respondent' : 'claimant' })
+  }))
+
   return (
     <div className="consent-panel">
       <div className="consent-heading">
@@ -1724,6 +1746,14 @@ function ConsentPanel({ caseData, busy, run, request, actorHeaders, roles, terms
             : 'Cada parte deve aceitar as mesmas regras antes do procedimento Valinor.'}</span>
         </div>
       </div>
+      {tenant && (
+        <p className="relation-line">
+          Inquilino: <strong>{caseData[tenant]}</strong> · Proprietário: <strong>{caseData[oppositeRole(tenant)]}</strong>
+          {me && !caseData.manifest_locked && (
+            <button type="button" className="link-button" disabled={busy} onClick={flip}>Está invertido? Trocar</button>
+          )}
+        </p>
+      )}
       <div className="consent-grid">
         {entries.map((entry) => (
           <div className={`consent-party ${entry.consent?.accepted ? 'accepted' : ''}`} key={entry.party}>
@@ -1781,6 +1811,7 @@ function ConsentPanel({ caseData, busy, run, request, actorHeaders, roles, terms
                       // servidor considerar vigente no momento do clique.
                       terms_version: terms.version,
                       tax_id: taxIds[entry.party],
+                      ...(tenant ? { tenant_party: tenant } : {}),
                       ...(pathway && !rental ? { elects_arbitration: elections[entry.party] } : {})
                     })
                   })

@@ -36,6 +36,9 @@ export default function InviteWelcome({ preview, onRegister, onLogin, onDiscard 
             : `${who} convidou você para resolver uma pendência sem processo`}
       </h1>
       {rental && who && <p>Caução, aluguel, contas e reparos numa conta só, que os dois conferem item por item.</p>}
+      {rental && invite.invited_relation && (
+        <p>Você entra como <strong>{invite.invited_relation === 'locatário' ? 'inquilino' : 'proprietário'}</strong>. Se estiver errado, dá para corrigir antes de aceitar participar.</p>
+      )}
       <ul>
         {[
           'Entrar não significa concordar com nada.',

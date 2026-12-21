@@ -43,6 +43,7 @@ from app.db.repository import (
     append_audit,
     case_to_dict,
     create_case as persist_case,
+    declare_tenant,
     get_case,
     list_cases,
     record_consent,
@@ -58,6 +59,7 @@ from app.schemas import (
     CreateCaseRequest,
     DeadlineRequest,
     InvitationRequest,
+    RentalRolesRequest,
     ResendInvitationRequest,
 )
 
@@ -121,6 +123,7 @@ def create_case(
             counsel_bar_number=(
                 payload.counsel_bar_number if payload.acting_as_counsel else None
             ),
+            tenant_party=payload.tenant_party,
         )
     except PathwayError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -294,8 +297,11 @@ def preview_case_invitation(
     names = {"claimant": case.claimant, "respondent": case.respondent}
     party = invitation.role if invitation.role in names else None
     pathway = json.loads(case.pathway_json or "{}")
+    tenant = pathway.get("tenant_party")
     return {
         "role": invitation.role,
+        # O que quem convidou declarou: o convidado confirma ao aderir.
+        "invited_relation": ("locatário" if party == tenant else "locador") if tenant and party else None,
         "inviter_name": names["respondent" if party == "claimant" else "claimant"] if party else None,
         "invited_name": names.get(party),
         "matter_framework_id": pathway.get("matter_framework_id"),
@@ -408,6 +414,45 @@ def complete_deadline(
     return deadline_to_dict(deadline)
 
 
+@router.post("/cases/{case_id}/rental/roles")
+def set_rental_roles(
+    case_id: str,
+    payload: RentalRolesRequest,
+    x_actor_token: str = Header(default=""),
+    db: Session = Depends(get_db),
+):
+    """Corrige quem é o inquilino, antes da trava.
+
+    O aceite da outra parte foi dado olhando para o papel antigo: cai, e ela
+    confirma de novo. A trilha guarda o aceite anterior e a troca.
+    """
+    case = _case_or_404(db, case_id)
+    _require_actor(db, case, x_actor_token, payload.party)
+    _assert_procedure_open(case)
+    pathway = json.loads(case.pathway_json or "{}")
+    if not non_binding_only(pathway):
+        raise HTTPException(status_code=422, detail="Este caso não é um acerto de locação.")
+    started = HTTPException(status_code=409, detail="Os papéis não mudam depois que a conta começou.")
+    if case.manifest_locked or case.status != "draft":
+        raise started
+    if pathway.get("tenant_party") != payload.tenant_party:
+        other = "respondent" if payload.party == "claimant" else "claimant"
+        dropped = declare_tenant(db, case, payload.party, payload.tenant_party, reset=other)
+        if dropped is None:
+            raise started
+        if dropped:
+            create_notification(
+                db,
+                case.id,
+                other,
+                "rental_roles_changed",
+                "Confirme o seu papel no acerto",
+                f"A outra pessoa corrigiu quem é o inquilino no caso {case.title}. "
+                "Entre, confira e confirme de novo a sua participação.",
+            )
+    return case_to_dict(_case_or_404(db, case_id), include_content=False, include_embeddings=False)["pathway"]
+
+
 @router.post("/cases/{case_id}/consent")
 def set_case_consent(
     case_id: str,
@@ -418,7 +463,7 @@ def set_case_consent(
     case = _case_or_404(db, case_id)
     _require_actor(db, case, x_actor_token, payload.party)
     _assert_procedure_open(case)
-    if case.manifest_locked:
+    if case.manifest_locked or case.status == "locking":
         raise HTTPException(
             status_code=409,
             detail="O consentimento não pode ser alterado após a trava do processo",
@@ -457,6 +502,12 @@ def set_case_consent(
                     "descrevem a via arbitral. Recarregue os termos em /terms."
                 ),
             )
+    declared = json.loads(case.pathway_json or "{}").get("tenant_party")
+    if payload.accepted and payload.tenant_party and payload.tenant_party != declared:
+        raise HTTPException(
+            status_code=409,
+            detail="Os papéis de inquilino e proprietário mudaram. Atualize a tela e confira.",
+        )
     updated = record_consent(
         db,
         case,

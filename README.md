@@ -515,6 +515,7 @@ Para a matéria `consumer_banking_v1`, nenhum número da proposta nasce da IA:
 | `POST /cases/{id}/invitations` | Convidar participante por e-mail e papel; devolve também o link de aceite (copiar ou WhatsApp) |
 | `POST /cases/{id}/invitations/{invitation_id}/resend` | Reemitir convite pendente (revoga o token anterior); com `email`, corrige o endereço convidado |
 | `POST /invitations/preview` | Sem login: mostra a quem abre o link quem convidou, o papel, o assunto e o e-mail convidado mascarado. Não consome o convite e não expõe conteúdo do caso |
+| `POST /cases/{id}/rental/roles` | Acerto de locação: corrige quem é o inquilino antes da trava; o aceite da outra parte cai e precisa ser confirmado de novo |
 | `POST /invitations/accept` | Aceitar convite na conta com o e-mail convidado; quando a verificação de e-mail é exigida, a conta precisa ter confirmado o endereço antes |
 | `GET /cases/{id}/deadlines` | Listar a agenda processual |
 | `POST /cases/{id}/deadlines` | Criar prazo e notificações |

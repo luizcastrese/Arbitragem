@@ -133,10 +133,12 @@ def test_invitation_preview_shows_who_invited_and_nothing_else(client, monkeypat
     body = preview.json()
     assert set(body) == {
         "role", "inviter_name", "invited_name", "matter_framework_id", "email_hint", "expires_at",
+        "invited_relation",
     }
     assert body["inviter_name"] == "Cliente Carlos"
     assert body["invited_name"] == "Empresa Delta"
     assert body["email_hint"] == "e****@example.com"
+    assert body["invited_relation"] is None  # só o acerto de locação declara papéis
     for private in ("Cobrança contestada", "empresa@example.com", "cliente@example.com", case_id):
         assert private not in preview.text
 

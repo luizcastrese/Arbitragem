@@ -102,3 +102,8 @@ test('nome do arquivo só sugere o item', () => {
   assert.equal(suggestItem('IMG_2031.JPG'), 'fotos')
   assert.equal(suggestItem('scan0001.pdf'), '')
 })
+
+test('quem adere vê em que papel entra', () => {
+  const task = currentTask({ ...base, consent: {}, pathway: { tenant_party: 'claimant' } }, { checklist: checklist() }, 'respondent', [])
+  assert.match(task.text, /proprietário/)
+})
