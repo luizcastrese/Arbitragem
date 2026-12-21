@@ -37,6 +37,23 @@ impedimentos. Use indeterminado se faltar prova. Contestações não resolvidas 
 fechamento."""
 
 
+CONFLICT = ("Os documentos indicam como inquilino a outra pessoa, diferente do que vocês informaram. "
+            "Confiram o contrato antes de fechar um valor")
+
+
+def reconcile(scenario, declared):
+    """Confronta o inquilino lido nos documentos com o que as partes confirmaram.
+
+    Sem leitura, vale o confirmado. Se divergirem, a conta não fecha: inverter
+    quem paga quem é o pior erro possível aqui.
+    """
+    if not declared or scenario.tenant == declared:
+        return scenario
+    if scenario.tenant is None:
+        return scenario.model_copy(update={"tenant": declared})
+    return scenario.model_copy(update={"tenant": declared, "pending": [*scenario.pending, CONFLICT]})
+
+
 def extract(manifest, case):
     pool = evidence(manifest, case.get("chunks", []))
     payload = dict(rules=manifest["framework"].get("rules", []), chunks=pool,
@@ -63,5 +80,11 @@ def extract(manifest, case):
         execution.update(error=type(exc).__name__)
         reading = Reading(scenarios=[Scenario(premise="Sem leitura integral", tenant=None,
                           items=[], pending=["Conferir documentos admitidos e parâmetros financeiros"])])
-    return dict(execution=execution, parameters=reading.model_dump(mode="json"),
-                scenarios=[calculate(s, pool) for s in reading.scenarios])
+    declared = (manifest.get("pathway") or {}).get("tenant_party")
+    scenarios = [reconcile(s, declared) for s in reading.scenarios]
+    memory = dict(execution=execution, parameters=Reading(scenarios=scenarios).model_dump(mode="json"),
+                  scenarios=[calculate(s, pool) for s in scenarios])
+    if declared:
+        memory["declared_tenant"] = declared
+        memory["read_tenants"] = [s.tenant for s in reading.scenarios]
+    return memory

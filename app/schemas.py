@@ -54,6 +54,18 @@ class ResendInvitationRequest(BaseModel):
     email: str = Field(min_length=5, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+class RentalRolesRequest(BaseModel):
+    party: str
+    tenant_party: str
+
+    @field_validator("party", "tenant_party")
+    @classmethod
+    def must_be_a_party(cls, value: str) -> str:
+        if value not in {"claimant", "respondent"}:
+            raise ValueError("party must be claimant or respondent")
+        return value
+
+
 class AcceptInvitationRequest(BaseModel):
     token: str = Field(min_length=20, max_length=300)
 
@@ -95,12 +107,22 @@ class CreateCaseRequest(BaseModel):
     # OAB. Não cria papel novo: o criador segue como reclamante ou reclamada.
     acting_as_counsel: bool = False
     counsel_bar_number: Optional[str] = Field(default=None, max_length=30)
+    # Só no acerto de locação: qual parte é o inquilino, segundo quem abre o
+    # caso. A outra parte confirma ao aderir.
+    tenant_party: Optional[str] = Field(default=None, max_length=20)
 
     @field_validator("creator_role")
     @classmethod
     def creator_role_must_be_a_party(cls, value: str) -> str:
         if value not in {"claimant", "respondent"}:
             raise ValueError("creator_role must be claimant or respondent")
+        return value
+
+    @field_validator("tenant_party")
+    @classmethod
+    def tenant_must_be_a_party(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and value not in {"claimant", "respondent"}:
+            raise ValueError("tenant_party must be claimant or respondent")
         return value
 
     @model_validator(mode="after")
@@ -153,6 +175,9 @@ class ConsentRequest(BaseModel):
     # Escolha individual, feita depois do conflito, de submeter a disputa à
     # arbitragem se não houver acordo. Ausente mantém a escolha anterior.
     elects_arbitration: Optional[bool] = None
+    # Acerto de locação: quem a tela mostrou como inquilino na hora do aceite.
+    # Se mudou nesse meio-tempo, o aceite é recusado.
+    tenant_party: Optional[str] = Field(default=None, max_length=20)
 
     @field_validator("party")
     @classmethod

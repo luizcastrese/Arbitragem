@@ -622,6 +622,21 @@ def record_withdrawal(
     return get_case(db, case.id)
 
 
+def declare_tenant(db: Session, case: Case, party: str, tenant_party: str, reset: str) -> bool:
+    """Troca o inquilino declarado. Devolve se o aceite de `reset` caiu."""
+    pathway = _json_load(case.pathway_json) or {}
+    pathway["tenant_party"] = tenant_party
+    case.pathway_json = json.dumps(pathway, ensure_ascii=False)
+    dropped = bool(getattr(case, f"{reset}_consent"))
+    if dropped:
+        for field in ("consent", "consent_at", "terms_version", "terms_sha256"):
+            setattr(case, f"{reset}_{field}", False if field == "consent" else None)
+    append_audit(db, case, "rental_roles_declared",
+                 {"party": party, "tenant_party": tenant_party, "consent_reset": reset if dropped else None})
+    db.commit()
+    return dropped
+
+
 def create_case(
     db: Session,
     title: str,
@@ -653,6 +668,8 @@ def create_case(
             "matter_framework_id": pathway.get("matter_framework_id"),
             "consumer_party": pathway.get("consumer_party"),
         }
+        if pathway.get("tenant_party"):
+            created_payload["pathway"]["tenant_party"] = pathway["tenant_party"]
     append_audit(db, case, "case_created", created_payload)
     db.commit()
     return get_case(db, case.id)
@@ -845,6 +862,9 @@ def record_consent(
     if declared_tax_id:
         event_payload["tax_id_sha256"] = sha256_text(declared_tax_id)
     pathway = _json_load(case.pathway_json)
+    if accepted and pathway and pathway.get("tenant_party"):
+        # Aderir confirma os papéis exibidos.
+        event_payload["tenant_party"] = pathway["tenant_party"]
     if pathway is not None:
         # A escolha pela arbitragem acompanha o aceite: retirado o aceite, a
         # escolha cai junto. `None` mantém a escolha anterior.

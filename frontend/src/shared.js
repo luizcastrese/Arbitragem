@@ -203,10 +203,11 @@ export const ROLE_LABELS = {
   arbitrator: 'Árbitro'
 }
 
-// No acerto de locação, o papel na locação vem do contrato (memória travada),
-// não de quem abriu o caso. Antes da leitura, só se diz quem abriu e quem foi convidado.
+// No acerto de locação, o papel na locação não é o de quem abriu o caso: vem da
+// memória travada ou, antes dela, do que as partes declararam.
 export function rentalRole(caseData, role) {
   const tenant = caseData?.locked_manifest?.rental_memory?.scenarios?.[0]?.tenant
+    || caseData?.pathway?.tenant_party
   if (tenant === 'claimant' || tenant === 'respondent') {
     if (role === tenant) return 'Locatário'
     if (role === 'claimant' || role === 'respondent') return 'Locador'
