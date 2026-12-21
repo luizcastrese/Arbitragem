@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Circle, CircleDot, ClipboardList, RefreshCw, Upload } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, Circle, CircleDot, RefreshCw } from 'lucide-react'
 import RentalMemory, { brl } from './RentalMemory.jsx'
+import { RentalNow, scrollToId, useSkipped } from './RentalNow.jsx'
+import { ChecklistUpload } from './Upload.jsx'
+import { ESSENTIAL_ITEMS, currentTask } from './tasks.js'
 
 // Jornada do acerto de saída. O estado de cada etapa vem dos dados do caso e
 // da visão consolidada do backend; nada é marcado como feito só pela interface.
@@ -43,51 +46,51 @@ export function journey(caseData, view) {
     {
       key: 'partes', title: 'Partes e imóvel', done: !missingParties.length,
       who: missingParties.length === 1 ? names[missingParties[0]] : both,
-      next: 'Aceitar os termos do procedimento e qualificar-se com CPF ou CNPJ.',
-      pending: missingParties.map(p => `${names[p]} ainda não aderiu`)
+      next: 'Aceitar os termos e informar CPF ou CNPJ.',
+      pending: missingParties.map(p => `${names[p]} ainda não confirmou a participação`)
     },
     {
       key: 'contrato', title: 'Contrato', done: has('contrato'),
-      who: both, next: 'Enviar o contrato de locação e vinculá-lo ao item “Contrato” do checklist.',
-      pending: has('contrato') ? [] : ['Contrato não vinculado']
+      who: both, next: 'Enviar o contrato de locação.',
+      pending: has('contrato') ? [] : ['Contrato ainda não enviado']
     },
     {
       key: 'saida', title: 'Rescisão e entrega das chaves', done: has('chaves') && settled('aviso'),
-      who: both, next: 'Vincular o termo de entrega das chaves e o aviso de desocupação (ou dizer por que não se aplica).',
-      pending: [!has('chaves') && 'Entrega das chaves sem documento', !settled('aviso') && 'Aviso de desocupação sem resposta'].filter(Boolean)
+      who: both, next: 'Enviar a entrega das chaves e o aviso de saída (ou dizer por que não se aplica).',
+      pending: [!has('chaves') && 'Entrega das chaves sem documento', !settled('aviso') && 'Aviso de saída sem documento'].filter(Boolean)
     },
     {
       key: 'documentos', title: 'Documentos', done: Boolean(caseData.submission?.complete),
       who: notReady.length === 1 ? names[notReady[0]] : both,
-      next: 'Completar o checklist e declarar encerrada a própria apresentação.',
+      next: 'Enviar o que tiver da lista e dizer que já enviou tudo.',
       pending: [
-        ...(view?.checklist || []).filter(i => i.status === 'faltante').map(i => `${i.label}: faltante`),
-        ...notReady.map(p => `${names[p]} não encerrou a apresentação`)
+        ...(view?.checklist || []).filter(i => i.status === 'faltante').map(i => `${i.label}: não enviado`),
+        ...notReady.map(p => `${names[p]} ainda não disse que enviou tudo`)
       ]
     },
     {
-      key: 'contraditorio', title: 'Manifestação sobre os documentos', done: Boolean(caseData.contradictory?.complete) && caseData.documents?.length > 0,
+      key: 'contraditorio', title: 'Resposta aos documentos', done: Boolean(caseData.contradictory?.complete) && caseData.documents?.length > 0,
       who: pendingDocs.length ? [...new Set(pendingDocs.map(d => names[d.counterparty]))].join(' e ') : both,
-      next: 'Ler cada documento da outra parte, confirmar a ciência e responder ou contestar.',
+      next: 'Ler cada documento da outra pessoa e dizer se concorda.',
       pending: pendingDocs.map(d => `${d.name}: aguardando ${names[d.counterparty]}`)
     },
     {
       key: 'calculo', title: 'Cálculo', done: Boolean(memory),
-      who: 'Valinor', next: 'Com o conjunto travado, a Valinor lê os documentos e calcula cada lançamento com fórmula e trecho citado.',
-      pending: memory ? (scenarios[0]?.pending || []) : ['O conjunto documental ainda não foi travado']
+      who: 'Valinor', next: 'Com os documentos travados, a Valinor lê tudo e calcula cada valor, mostrando de onde saiu.',
+      pending: memory ? (scenarios[0]?.pending || []) : ['Os documentos ainda não foram travados']
     },
     {
       key: 'negociacao', title: 'Negociação', done: agreement || accepted || negotiationClosed,
       who: both,
-      next: 'Concordar, contestar ou pedir esclarecimento em cada lançamento; depois aceitar ou recusar a proposta.',
-      pending: [...contested.map(l => `${l.id}: contestado`), ...waiting.map(l => `${l.id}: sem manifestação das duas partes`)]
+      next: 'Conferir cada valor e depois aceitar ou recusar a proposta.',
+      pending: [...contested.map(l => `${l.id}: em discussão`), ...waiting.map(l => `${l.id}: falta alguém responder`)]
     },
     {
       key: 'final', title: 'Documento final', done: closed,
       who: 'Valinor', next: withdrawn
-        ? 'O auto de encerramento reúne o histórico para levar à Justiça.'
-        : 'Com acordo, recusa ou encerramento sem acordo, a Valinor emite o auto com o histórico completo.',
-      pending: closed ? [] : ['Auto ainda não emitido']
+        ? 'O documento final reúne o histórico para levar à Justiça.'
+        : 'Com ou sem acordo, a Valinor emite o documento final com o histórico completo.',
+      pending: closed ? [] : ['Documento final ainda não emitido']
     }
   ]
 }
@@ -98,7 +101,6 @@ function Stage({ stage, index, current }) {
     aria-current={index === current ? 'step' : undefined}>
     <Icon size={18} aria-hidden="true" />
     <div>
-      <span className="journey-roman">{['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][index]}</span>
       <strong>{stage.title}</strong>
       {index === current && <>
         <p>{stage.next}</p>
@@ -131,7 +133,7 @@ export function RentalJourney({ caseData, view, roles }) {
       <div className="journey-facts">
         {deadline && <span>Próximo prazo: {deadline.label} até {dateOf(deadline.due_at)}</span>}
         {!!behind.length && <span>Em aberto em etapas anteriores: {behind.map(s => s.title).join(', ')}</span>}
-        {counterpart && <span>{caseData[other(me)]}: {counterpart.consent ? 'aderiu' : 'ainda não aderiu'} · {counterpart.ready ? 'encerrou a apresentação' : 'apresentação em aberto'}</span>}
+        {counterpart && <span>{caseData[other(me)]}: {counterpart.consent ? 'confirmou a participação' : 'ainda não confirmou a participação'} · {counterpart.ready ? 'já enviou tudo' : 'ainda pode enviar documentos'}</span>}
       </div>
     </header>
     <ol className="journey">{stages.map((stage, i) => <Stage key={stage.key} stage={stage} index={i} current={current} />)}</ol>
@@ -152,12 +154,12 @@ function ChecklistActions({ item, documents, onSubmit, busy }) {
       .then(ok => { if (ok) { setAction(''); setDocumentId(''); setText('') } })
   }}>
     <select aria-label={`Ação para ${item.label}`} value={action} onChange={e => { setAction(e.target.value); setDocumentId('') }}>
-      <option value="">Registrar…</option>
-      <option value="vincula">Vincular documento</option>
-      {item.documents.length > 0 && <option value="desvincula">Retirar vínculo</option>}
-      <option value="nao_se_aplica">Não se aplica</option>
-      <option value="insuficiente">Apontar insuficiência</option>
-      {item.status === 'insuficiente' && <option value="suficiente">Considerar suficiente</option>}
+      <option value="">Outras opções…</option>
+      <option value="vincula">Usar um documento já enviado</option>
+      {item.documents.length > 0 && <option value="desvincula">Tirar um documento daqui</option>}
+      <option value="nao_se_aplica">Não se aplica ao nosso caso</option>
+      <option value="insuficiente">O que foi enviado não basta</option>
+      {item.status === 'insuficiente' && <option value="suficiente">Agora é suficiente</option>}
     </select>
     {needsDoc && <select aria-label="Documento" value={documentId} onChange={e => setDocumentId(e.target.value)}>
       <option value="">Escolha o documento</option>
@@ -165,61 +167,6 @@ function ChecklistActions({ item, documents, onSubmit, busy }) {
     </select>}
     {action && !needsDoc && <input aria-label="Motivo" placeholder="Explique em uma frase" value={text} onChange={e => setText(e.target.value)} maxLength={4000} />}
     {action && <button className="button secondary" disabled={!ready}>Registrar</button>}
-  </form>
-}
-
-// Envio direto no item do checklist: PDF, foto (JPG ou PNG) ou PDF
-// escaneado. O arquivo entra no caso já vinculado ao item. A legenda é o que
-// a Valinor lê de uma foto: ela não interpreta imagens.
-export const UPLOAD_ACCEPT = 'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png'
-const CAPTION_MAX = 280
-
-function ChecklistUpload({ item, onUpload, busy }) {
-  const input = useRef(null)
-  const [file, setFile] = useState(null)
-  const [caption, setCaption] = useState('')
-  const [notice, setNotice] = useState(null)
-  const image = file && /^image\//.test(file.type || '') || /\.(jpe?g|png)$/i.test(file?.name || '')
-
-  function reset() {
-    setFile(null)
-    setCaption('')
-    if (input.current) input.current.value = ''
-  }
-
-  async function send(event) {
-    event.preventDefault()
-    if (!file) return
-    const result = await onUpload(item, file, caption.trim())
-    if (result?.ok || result?.uploaded) {
-      const text = [result.ok ? '' : result.message, result.warning || (result.ok ? result.message : '')].filter(Boolean).join(' ')
-      setNotice({ tone: result.warning || !result.ok ? 'warning' : 'ok', text })
-      reset()
-    }
-  }
-
-  return <form className="checklist-upload-form" onSubmit={send}>
-    <label className={`checklist-upload ${busy ? 'disabled' : ''}`}>
-      <Upload size={15} aria-hidden="true" />
-      <span>{file ? file.name : `Enviar PDF ou foto para “${item.label}”`}</span>
-      <input ref={input} type="file" accept={UPLOAD_ACCEPT} disabled={busy}
-        aria-label={`Enviar PDF ou foto e vincular a ${item.label}`}
-        onChange={event => { setNotice(null); setFile(event.target.files?.[0] || null) }} />
-    </label>
-    {file && <>
-      <input className="checklist-caption" value={caption} maxLength={CAPTION_MAX}
-        aria-label="Legenda curta (opcional)"
-        placeholder={image ? 'Legenda: o que a foto mostra (ex.: box do banheiro trincado)' : 'Legenda curta (opcional)'}
-        onChange={event => setCaption(event.target.value)} />
-      {image && !caption.trim() && <small className="checklist-caption-hint">Sem legenda, a Valinor só lê o texto que aparecer na foto.</small>}
-      <div className="checklist-upload-actions">
-        <button className="button secondary compact" disabled={busy}>Enviar e vincular</button>
-        <button type="button" className="button ghost compact" onClick={reset} disabled={busy}>Cancelar</button>
-      </div>
-    </>}
-    {notice && <small className={`checklist-upload-notice ${notice.tone}`} role="status">
-      {notice.tone === 'warning' && <AlertTriangle size={14} aria-hidden="true" />} {notice.text}
-    </small>}
   </form>
 }
 
@@ -234,6 +181,12 @@ export function textSourceNote(document) {
   }
 }
 
+// Rótulos em linguagem comum; a chave do status continua a do backend.
+const CHECK_LABEL = {
+  apresentado: 'Enviado', faltante: 'Falta enviar', contestado: 'Em discussão', insuficiente: 'Não basta',
+  nao_se_aplica: 'Não se aplica', aguardando_resposta: 'Aguardando resposta'
+}
+
 export function RentalChecklist({ caseData, view, roles, onSubmit, onUpload, busy, actingAs, setActingAs }) {
   if (!view) return null
   const canAct = roles.claimant || roles.respondent
@@ -241,15 +194,26 @@ export function RentalChecklist({ caseData, view, roles, onSubmit, onUpload, bus
   const canUpload = canAct && onUpload && caseData.status === 'draft' && !caseData.manifest_locked
   const names = { claimant: caseData.claimant, respondent: caseData.respondent }
   const byId = Object.fromEntries((caseData.documents || []).map(d => [d.id, d]))
-  return <section className="checklist-card" aria-labelledby="checklist-title">
-    <header>
-      <span className="action-icon"><ClipboardList size={20} /></span>
-      <div>
-        <span className="section-label">Checklist documental</span>
-        <h3 id="checklist-title">O que costuma provar cada ponto do acerto</h3>
-        <p>Envie o PDF ou a foto no próprio item: o arquivo entra no caso já vinculado. Em foto, escreva uma legenda curta: a Valinor não interpreta imagens. O status vem do vínculo, da resposta da outra parte e das marcações de cada um; apresentado não quer dizer suficiente.</p>
-      </div>
-    </header>
+  const essential = ESSENTIAL_ITEMS.map(key => view.checklist.find(item => item.key === key)).filter(Boolean)
+  const others = view.checklist.filter(item => !ESSENTIAL_ITEMS.includes(item.key))
+  const row = item => <li key={item.key}>
+    <div className="checklist-head">
+      <strong>{item.label}</strong>
+      <span className={`evidence-tag tone-${CHECK_TONE[item.status]}`}>{CHECK_LABEL[item.status] || item.status_label}</span>
+    </div>
+    <p>{item.purpose}</p>
+    {!!item.documents.length && <p className="checklist-docs">{item.documents.map((d, index) => {
+      const note = textSourceNote(byId[d.id])
+      return <span key={d.id}>{index > 0 && '; '}{d.name} ({names[d.submitted_by]})
+        {byId[d.id]?.caption && <> · “{byId[d.id].caption}”</>}
+        {note && <em className={`text-source ${note.tone}`}> · {note.label}</em>}</span>
+    })}</p>}
+    {item.note && <p className="checklist-note">“{item.note}”</p>}
+    {canUpload && view.statements_open && <ChecklistUpload item={item} onUpload={onUpload} busy={busy} />}
+    {canAct && view.statements_open && <ChecklistActions item={item} documents={caseData.documents || []} onSubmit={onSubmit} busy={busy} />}
+  </li>
+  return <section className="checklist-card">
+    <p>Envie PDF ou foto direto no item. Em foto, escreva o que ela mostra: a Valinor não interpreta imagens. “Enviado” não quer dizer que a prova basta.</p>
     {/* Com os dois papéis, é preciso dizer em nome de quem se envia e se marca. */}
     {canAct && roles.claimant && roles.respondent && setActingAs && view.statements_open && <label className="acting-as">Enviar e marcar como
       <select value={actingAs || ''} onChange={e => setActingAs(e.target.value)}>
@@ -257,28 +221,38 @@ export function RentalChecklist({ caseData, view, roles, onSubmit, onUpload, bus
         <option value="respondent">{names.respondent}</option>
       </select>
     </label>}
-    <ul className="checklist">
-      {view.checklist.map(item => <li key={item.key}>
-        <div className="checklist-head">
-          <strong>{item.label}</strong>
-          <span className={`evidence-tag tone-${CHECK_TONE[item.status]}`}>{item.status_label}</span>
-        </div>
-        <p>{item.purpose}</p>
-        {!!item.documents.length && <p className="checklist-docs">{item.documents.map((d, index) => {
-          const note = textSourceNote(byId[d.id])
-          return <span key={d.id}>{index > 0 && '; '}{d.id} · {d.name} ({names[d.submitted_by]})
-            {byId[d.id]?.caption && <> · “{byId[d.id].caption}”</>}
-            {note && <em className={`text-source ${note.tone}`}> · {note.label}</em>}</span>
-        })}</p>}
-        {item.note && <p className="checklist-note">“{item.note}”</p>}
-        {canUpload && view.statements_open && <ChecklistUpload item={item} onUpload={onUpload} busy={busy} />}
-        {canAct && view.statements_open && <ChecklistActions item={item} documents={caseData.documents || []} onSubmit={onSubmit} busy={busy} />}
-      </li>)}
-    </ul>
+    <h4>Os principais</h4>
+    <ul className="checklist">{essential.map(row)}</ul>
+    <details className="checklist-others">
+      <summary>Outros que podem ajudar ({others.length})</summary>
+      <ul className="checklist">{others.map(row)}</ul>
+    </details>
   </section>
 }
 
-export default function RentalCase({ caseData, roles, request, run, actorHeaders = () => ({}), busy, children }) {
+// Um bloco da tela. Os blocos da tarefa atual ficam abertos, logo abaixo do
+// cartão; os demais ficam recolhidos. É sempre o mesmo elemento, com a mesma
+// chave, para que mudar de lugar não apague o que a pessoa está escrevendo.
+function Block({ id, title, active, children }) {
+  return <details id={id} className={`rental-block ${active ? 'active' : ''}`} open={active}>
+    <summary><span>{title}</span><ChevronDown size={18} aria-hidden="true" /></summary>
+    <div className="rental-block-body">{children}</div>
+  </details>
+}
+
+// Quais blocos cada tarefa traz para o alto da tela, na ordem.
+const TASK_BLOCKS = {
+  aderir: ['participacao'], convidar: ['convite'], compartilhar: [], responder: ['documentos-do-caso'],
+  enviar: [], concluir: [], valinor: ['conta-do-acerto'],
+  proposta: ['responder-proposta', 'conta-do-acerto'], posicao: ['responder-proposta', 'conta-do-acerto'],
+  final: ['proposta-final', 'conta-do-acerto', 'documento-final'],
+  acordo: ['documento-final', 'conta-do-acerto'], encerrado: ['documento-final', 'conta-do-acerto']
+}
+
+export default function RentalCase({
+  caseData, roles, request, run, actorHeaders = () => ({}), busy,
+  blocks = {}, messages = null, shareInvite = null, onInviteShared
+}) {
   const [view, setView] = useState(null)
   const [viewError, setViewError] = useState('')
   const [reload, setReload] = useState(0)
@@ -313,10 +287,9 @@ export default function RentalCase({ caseData, roles, request, run, actorHeaders
     return Boolean(result)
   }
 
-  async function uploadToItem(item, file, caption = '') {
-    const party = speaker()
+  async function uploadToItem(item, file, caption = '', party = speaker()) {
     let uploaded = null
-    const result = await run(`Enviando o arquivo e vinculando a “${item.label}”...`, async () => {
+    const result = await run(`Enviando o arquivo...`, async () => {
       const form = new FormData()
       form.append('file', file)
       form.append('submitted_by', party)
@@ -327,7 +300,7 @@ export default function RentalCase({ caseData, roles, request, run, actorHeaders
         method: 'POST', headers: actorHeaders(caseData.id, party), body: form
       })
       const documentId = uploaded?.document?.id
-      if (!documentId) throw new Error('O arquivo foi recebido, mas o vínculo não pôde ser feito. Vincule pelo menu “Registrar…” do item.')
+      if (!documentId) throw new Error('O arquivo foi recebido, mas não ficou ligado ao item. Na lista de documentos, escolha “Outras opções…” → “Usar um documento já enviado”.')
       try {
         return await request(`/cases/${caseData.id}/rental/statements`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', ...actorHeaders() },
@@ -337,43 +310,109 @@ export default function RentalCase({ caseData, roles, request, run, actorHeaders
           })
         })
       } catch (err) {
-        throw new Error(`O arquivo entrou no caso como ${documentId}, mas não foi vinculado a “${item.label}”: ${err.message}. Vincule pelo menu “Registrar…” do item.`)
+        throw new Error(`O arquivo entrou no caso como ${documentId}, mas não ficou ligado a “${item.label}”: ${err.message}. Na lista de documentos, escolha “Outras opções…” → “Usar um documento já enviado”.`)
       }
     })
     if (result) { setView(result); setViewError('') }
     // Se o arquivo entrou mas o vínculo falhou, ele não pode ser reenviado:
     // viraria um segundo documento. O aviso de texto ilegível vale de todo jeito.
     const documentId = uploaded?.document?.id
+    const captionOnly = uploaded?.document?.text_source === 'legenda'
     return {
       ok: Boolean(result),
       uploaded: Boolean(documentId),
-      warning: uploaded?.warning || null,
+      // Foto sem texto, mas com legenda: a pessoa já fez o que o aviso pede.
+      warning: captionOnly ? null : uploaded?.warning || null,
       message: result
-        ? `${documentId} vinculado. ${uploaded?.text_source_label || ''}.`
-        : documentId ? `${documentId} entrou no caso sem vínculo: use “Registrar…” → Vincular documento.` : ''
+        ? `${file.name} enviado.${captionOnly ? ' Vale o que você escreveu na legenda.' : ''}`
+        : documentId ? `${documentId} entrou no caso, mas não ficou ligado a “${item.label}”: na lista de documentos, use “Outras opções…”.` : ''
     }
   }
 
+  const skipState = useSkipped(caseData.id)
+  const parties = ['claimant', 'respondent'].filter(p => roles[p])
+  // Com os dois papéis, o cartão fala de quem tem algo a fazer agora.
+  const tasks = parties.map(p => ({ me: p, task: currentTask(caseData, view, p, skipState.skipped) }))
+  const chosen = tasks.find(t => t.task?.who === 'me') || tasks[0]
+  const me = chosen?.me
+  // Antes da trava, a tarefa depende da lista de documentos: sem ela, o
+  // cartão diria "já enviou tudo?" por engano.
+  let task = view || caseData.status !== 'draft' ? chosen?.task : null
+  if (task && shareInvite && task.phase === 0) {
+    task = {
+      key: 'compartilhar', who: 'me', phase: 0, title: `Mande o link para ${caseData[other(me)]}`,
+      text: 'Envie pelo WhatsApp ou copie. Se perder o link, é só gerar outro.'
+    }
+  }
+
+  // Quando a tarefa muda, o cartão volta para a tela: a pessoa pode ter agido
+  // num bloco bem mais abaixo.
+  const card = useRef(null)
+  const taskKey = task ? `${task.key}|${task.item?.key || ''}` : ''
+  const lastTask = useRef('')
+  useEffect(() => {
+    const changed = lastTask.current && taskKey && lastTask.current !== taskKey
+    if (taskKey) lastTask.current = taskKey
+    const box = changed && card.current?.getBoundingClientRect()
+    if (box && (box.top < 70 || box.top > window.innerHeight * .6)) scrollToId('agora')
+  }, [taskKey])
+
   const hasMemory = Boolean(caseData?.locked_manifest?.rental_memory)
-  const memory = <RentalMemory key="memory" caseData={caseData} roles={roles} view={view} onSubmit={submit} busy={busy} actingAs={actingAs} setActingAs={setActingAs} />
-  const checklist = <RentalChecklist key="checklist" caseData={caseData} view={view} roles={roles} onSubmit={submit} onUpload={uploadToItem} busy={busy}
-    actingAs={actingAs} setActingAs={setActingAs} />
+  const ended = task?.who === 'done'
+  const sent = (view?.checklist || []).filter(item => LINKED.has(item.status)).length
+  const all = [
+    { id: 'participacao', title: 'Participação e termos', node: blocks.consent },
+    { id: 'convite', title: 'Convite, participantes e relatório', node: blocks.invite },
+    { id: 'responder-proposta', title: 'Negociação', node: blocks.negotiation },
+    { id: 'proposta-final', title: 'Proposta final', node: blocks.final },
+    { id: 'documento-final', title: 'Documento final', node: blocks.record },
+    {
+      id: 'conta-do-acerto', title: 'Conta do acerto',
+      node: (hasMemory || ended || !me) && <RentalMemory caseData={caseData} roles={roles} view={view} onSubmit={submit} busy={busy} actingAs={actingAs} setActingAs={setActingAs} />
+    },
+    { id: 'documentos-do-caso', title: `Documentos no caso (${caseData.documents?.length || 0})`, node: blocks.documents },
+    {
+      id: 'lista-de-documentos', title: `Lista de documentos (${sent} de ${view?.checklist?.length || 0} enviados)`,
+      node: view && <RentalChecklist caseData={caseData} view={view} roles={roles} onSubmit={submit} onUpload={uploadToItem} busy={busy}
+        actingAs={actingAs} setActingAs={setActingAs} />
+    },
+    { id: 'outros-envios', title: 'Colar uma conversa ou enviar outro arquivo', node: blocks.manual },
+    { id: 'historico', title: 'Histórico da negociação e da análise', node: blocks.history },
+    { id: 'encerrar', title: 'Encerrar sem acordo e levar à Justiça', node: blocks.withdraw },
+    {
+      id: 'etapas', title: 'Ver todas as etapas',
+      node: <><RentalJourney caseData={caseData} view={view} roles={roles} />{blocks.note}</>
+    }
+  ].filter(block => block.node)
+  // Quem não é parte, ou ainda sem a lista carregada, vê os blocos na ordem normal.
+  const first = task
+    ? TASK_BLOCKS[task.key] || (caseData.status === 'draft' ? [] : ['conta-do-acerto', 'responder-proposta'])
+    : me ? [] : ['conta-do-acerto', 'documentos-do-caso', 'documento-final']
+  const ordered = [
+    ...first.map(id => all.find(block => block.id === id)).filter(Boolean),
+    ...all.filter(block => !first.includes(block.id))
+  ]
 
   return <>
-    <RentalJourney caseData={caseData} view={view} roles={roles} />
+    <div id="agora" ref={card} className="now-anchor">
+      {task && <RentalNow caseData={caseData} view={view} me={me} task={task} skipState={skipState} both={parties.length > 1} busy={busy}
+        onUpload={(item, file, caption) => uploadToItem(item, file, caption, me)}
+        shareInvite={shareInvite} onInviteShared={onInviteShared} run={run} request={request} actorHeaders={actorHeaders} />}
+    </div>
+    {messages}
     {viewError && <div className="rental-view-error" role="alert">
       <AlertTriangle size={18} aria-hidden="true" />
       <div>
-        <strong>Não foi possível carregar o checklist e a conta do acerto.</strong>
+        <strong>Não foi possível carregar a lista de documentos e a conta do acerto.</strong>
         <span>{viewError}. O resto do caso continua disponível; tente de novo em instantes.</span>
       </div>
       <button type="button" className="button secondary compact" onClick={() => setReload(n => n + 1)}>
         <RefreshCw size={15} aria-hidden="true" /> Tentar de novo
       </button>
     </div>}
-    {children}
-    {/* Antes do cálculo, o que importa é completar o checklist; depois, a conta vem primeiro. */}
-    {hasMemory ? [memory, checklist] : [checklist, memory]}
+    <div className="rental-blocks">
+      {ordered.map(block => <Block key={block.id} id={block.id} title={block.title} active={first.includes(block.id)}>{block.node}</Block>)}
+    </div>
   </>
 }
 
@@ -426,29 +465,29 @@ export function RentalRevision({ caseData, roles, request, run, actorHeaders = (
   return <div className="rental-revision">
     <div className="rental-revision-notice">
       <AlertTriangle size={17} aria-hidden="true" />
-      <p><strong>Contestar não recalcula a conta.</strong> A memória de cálculo fica travada: concordâncias e
-        contestações ficam registradas, mas o valor da proposta só muda com uma proposta revisada.</p>
+      <p><strong>Dizer que não concorda não muda o valor na hora.</strong> A conta fica travada. Para mudar o
+        valor da proposta, peça uma proposta revisada.</p>
     </div>
     {latest.kind === 'rental_revision' && <p className="rental-revision-current">
-      Na mesa: proposta revisada pedida por {names[latest.rental_revision?.requested_by] || 'uma das partes'},
+      Esta é a proposta revisada pedida por {names[latest.rental_revision?.requested_by] || 'uma das partes'},
       sem {latest.rental_revision?.excluded_lines?.map(l => `${l.label} · ${l.id}`).join(', ')}.
       Os itens tirados ficam fora do acordo: ninguém renuncia a eles nem os reconhece.
     </p>}
     {scenarios.length > 1 && contested.length === 0 && (scenarios.some(s => s.lines.some(l => l.position === 'contestado'))) && <p className="muted-note">
-      A conta tem cenários alternativos, então não há proposta revisada automática. As contestações seguem para a negociação ou para a proposta fundamentada.
+      A conta tem mais de um cenário possível, então não há proposta revisada automática. O que está em discussão segue para a negociação ou para a proposta final.
     </p>}
     {single && contested.length > 0 && !alreadyOnTable && party && <div className="rental-revision-offer">
       <p>
-        {contested.length === 1 ? 'Um lançamento está contestado' : `${contested.length} lançamentos estão contestados`}:{' '}
+        {contested.length === 1 ? 'Um valor está em discussão' : `${contested.length} valores estão em discussão`}:{' '}
         {contested.map(l => `${l.label} · ${l.id} (${l.display})`).join('; ')}.
       </p>
       <p>
-        Sem eles, {sentence(revisedNet)}{single.net !== null ? ` (na memória: ${sentence(BigInt(single.net))})` : ''}.
+        Sem eles, {sentence(revisedNet)}{single.net !== null ? ` (na conta original: ${sentence(BigInt(single.net))})` : ''}.
       </p>
       <button type="button" className="button secondary" disabled={busy || single.net === null} onClick={issue}>
-        <RefreshCw size={16} aria-hidden="true" /> Emitir proposta revisada sem os itens contestados
+        <RefreshCw size={16} aria-hidden="true" /> Pedir proposta sem os itens em discussão
       </button>
-      <small>Ela vira uma nova rodada. Nada muda até as duas partes aceitarem a mesma proposta.</small>
+      <small>Nada muda até os dois aceitarem a mesma proposta.</small>
     </div>}
   </div>
 }

@@ -364,14 +364,22 @@ def create_invitation(
     return token, invitation
 
 
-def reissue_invitation(db: Session, invitation: Invitation) -> tuple[str, Invitation]:
+def reissue_invitation(
+    db: Session, invitation: Invitation, email: Optional[str] = None
+) -> tuple[str, Invitation]:
     """Gera um token novo, revoga o anterior e reabre a validade.
 
     O banco só guarda o hash: o token antigo deixa de aceitar na hora.
-    Convites já aceitos não voltam a circular.
+    Convites já aceitos não voltam a circular. Com `email`, corrige o endereço
+    do mesmo convite: quem recebeu o link no endereço errado perde o acesso.
     """
     if invitation.status != "pending":
         raise ValueError("Só é possível reenviar um convite pendente")
+    corrected = email.strip().lower() if email else invitation.email
+    if corrected != invitation.email:
+        if find_pending_invitation(db, invitation.case_id, corrected, invitation.role):
+            raise ValueError("Já existe um convite pendente para este e-mail e papel.")
+        invitation.email = corrected
     token = secrets.token_urlsafe(40)
     invitation.token_hash = hash_access_token(token)
     invitation.expires_at = utc_now() + timedelta(days=7)
@@ -390,6 +398,20 @@ def invitation_to_dict(invitation: Invitation) -> dict:
         "accepted_at": invitation.accepted_at.isoformat() if invitation.accepted_at else None,
         "created_at": invitation.created_at.isoformat(),
     }
+
+
+def preview_invitation(db: Session, token: str) -> Invitation:
+    """Convite ainda válido para quem tem o link. Só lê: não gasta o convite."""
+    invitation = (
+        db.query(Invitation)
+        .filter(Invitation.token_hash == hash_access_token(token))
+        .one_or_none()
+    )
+    if not invitation or invitation.status != "pending":
+        raise LookupError("Este convite não vale mais: já foi usado ou substituído por outro.")
+    if _as_utc(invitation.expires_at) <= utc_now():
+        raise LookupError("Este convite expirou. Peça um novo a quem convidou você.")
+    return invitation
 
 
 def accept_invitation(db: Session, token: str, user: User) -> Invitation:

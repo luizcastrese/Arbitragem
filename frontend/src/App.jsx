@@ -5,6 +5,7 @@ import {
   API_BASE,
   CONTACT_EMAIL,
   MATTERS,
+  RENTAL_EXIT,
   STAGE_PROCESSING_STATUS,
   canSeeSystemBadge,
   formatApiDetail,
@@ -12,6 +13,8 @@ import {
 } from './shared.js'
 import { InviteDialog, LeadDialog } from './Dialogs.jsx'
 import Markdown from './Markdown.jsx'
+import InviteWelcome from './InviteWelcome.jsx'
+import { clearEstimate } from './Estimate.jsx'
 import { LiveMessage, LoadingState, Modal, ProcessingCard } from './ui.jsx'
 
 // A landing e o workspace são chunks separados: quem chega sem conta só baixa a
@@ -83,6 +86,8 @@ export default function App() {
       return fromUrl
     }
   })
+  // Quem convidou e para quê, sem valores nem documentos: { data } ou { error }.
+  const [invitePreview, setInvitePreview] = useState(null)
   const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.search).get('reset') || '')
   const [terms, setTerms] = useState(null)
   const [privacy, setPrivacy] = useState(null)
@@ -141,7 +146,11 @@ export default function App() {
       headers: options.headers || {}
     })
     const data = await response.json().catch(() => ({}))
-    if (!response.ok) throw new Error(formatApiDetail(data.detail, `Erro HTTP ${response.status}`))
+    if (!response.ok) {
+      const error = new Error(formatApiDetail(data.detail, `Erro HTTP ${response.status}`))
+      error.status = response.status
+      throw error
+    }
     return data
   }
 
@@ -176,18 +185,20 @@ export default function App() {
           } else if (delivery.error) {
             setAuthNotice(`Não foi possível enviar o e-mail de confirmação (${delivery.error}). Use Reenviar link.`)
           } else {
-            setAuthNotice(`Confirme o e-mail enviado para ${data.user.email} antes de atuar no procedimento.`)
+            setAuthNotice(`Confirme o e-mail enviado para ${data.user.email} para continuar.`)
           }
         } else {
-          setStatus('Acesso confirmado. Seus casos e convites estão protegidos pela sua conta.')
+          setStatus('')
         }
-        await loadCases()
+        const items = await loadCases()
         // Quem entrou para abrir um caso cai direto no formulário, desde que o
         // e-mail já esteja confirmado; senão o aviso de confirmação vem antes.
         if (pendingStart) {
           setPendingStart(false)
           setShowCreate(true)
           scrollToWorkspace()
+        } else if (!items.length && !inviteToken) {
+          setShowCreate(true)
         }
       } catch (err) {
         setError(err.message)
@@ -258,6 +269,8 @@ export default function App() {
     setCaseData(null)
     setShowCreate(false)
     setShowAccount(false)
+    // Aparelho compartilhado: a próxima pessoa não vê a estimativa desta.
+    clearEstimate()
     window.scrollTo({ top: 0 })
   }
 
@@ -300,6 +313,7 @@ export default function App() {
         setCaseData(null)
         setShowCreate(false)
         setShowAccount(false)
+        clearEstimate()
         window.scrollTo({ top: 0 })
       } catch (err) {
         setError(err.message)
@@ -363,7 +377,20 @@ export default function App() {
     setCases(items)
     const target = selectId || takeDeepLinkCase(items) || caseData?.id || items[0]?.id
     if (target) await loadCase(target)
+    return items
   }
+
+  useEffect(() => {
+    if (!inviteToken) { setInvitePreview(null); return undefined }
+    let alive = true
+    setInvitePreview(null)
+    request('/invitations/preview', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: inviteToken })
+    })
+      .then((data) => { if (alive) setInvitePreview({ data }) })
+      .catch((err) => { if (alive) setInvitePreview({ error: err }) })
+    return () => { alive = false }
+  }, [inviteToken])
 
   useEffect(() => {
     const onPop = () => {
@@ -429,7 +456,7 @@ export default function App() {
           setCases(items)
           const first = takeDeepLinkCase(items) || items[0]?.id
           if (first) await loadCase(first)
-          else setShowCreate(true)
+          else if (!inviteToken) setShowCreate(true)
         } catch (err) {
           // Sem sessão: o visitante vê a apresentação e entra quando quiser.
           if (!/401|sessão|entre/i.test(err.message)) throw err
@@ -519,7 +546,9 @@ export default function App() {
         const stewardBusy = result?.steward?.state === 'processing'
           || String(result?.status || '').startsWith('processing')
         if (stewardBusy && caseData?.id) await settleCase(caseData.id, startedAt)
-        setStatus('Pronto. O gestor segue com o que for da conta dele.')
+        setStatus(caseData?.pathway?.matter_framework_id === RENTAL_EXIT
+          ? 'Pronto, registrado.'
+          : 'Pronto. O gestor segue com o que for da conta dele.')
         return result
       } catch (err) {
         setError(err.message)
@@ -563,7 +592,9 @@ export default function App() {
         delete data.access_credentials
         formElement.reset()
         await loadCases(data.id)
-        setStatus('Caso criado. Agora adicione os documentos da disputa.')
+        setStatus(form.get('matter_framework_id') === RENTAL_EXIT
+          ? 'Acerto aberto. Siga o cartão acima: uma tarefa por vez.'
+          : 'Caso criado. Agora adicione os documentos da disputa.')
       } catch (err) {
         setError(err.message)
       }
@@ -686,6 +717,10 @@ export default function App() {
     ? 'Pode levar alguns minutos. A etapa continua mesmo se você sair desta tela.'
     : 'Aguardando o início da etapa. Pode levar alguns minutos.'
 
+  // Só o 404 diz que o convite não vale; numa falha de rede ele pode valer.
+  const inviteGone = invitePreview?.error?.status === 404
+  const inviter = invitePreview?.data?.inviter_name
+
   return (
     <div className="app">
       <header className="topbar">
@@ -735,20 +770,14 @@ export default function App() {
                 </button>
               </>
             )}
-            <button type="button" className="button primary compact" onClick={startNewCase} aria-label="Novo caso">
-              <Plus size={17} /> Novo caso
+            <button type="button" className="button primary compact" onClick={startNewCase} aria-label="Novo acerto">
+              <Plus size={17} /> Novo acerto
             </button>
           </div>
         </div>
       </header>
 
       <main className="page">
-        {!user && (
-          <Suspense fallback={<div className="landing-fallback" aria-busy="true" />}>
-            <Landing onStart={startNewCase} onLead={openLead} />
-          </Suspense>
-        )}
-
         {authNotice && (
           <div className="invite-banner" role="status">
             <Mail size={20} />
@@ -774,10 +803,10 @@ export default function App() {
           <div className="invite-banner">
             <Mail size={20} />
             <div>
-              <strong>Confirme seu e-mail para atuar no procedimento</strong>
+              <strong>Confirme seu e-mail para continuar</strong>
               <span>
-                Enviamos um link para {user.email}. Enquanto ele não for confirmado,
-                sua conta não pratica atos no caso.
+                Abra o link que enviamos para {user.email}. Sem isso, não dá para abrir
+                um acerto nem enviar documentos.
               </span>
             </div>
             <button type="button" className="button primary" onClick={resendVerification} disabled={isPending('resend-verification')}>
@@ -834,22 +863,35 @@ export default function App() {
           </div>
         )}
 
-        {inviteToken && (
+        {!user && (inviteToken ? (
+          <InviteWelcome
+            preview={invitePreview}
+            onRegister={() => openAuth('register', 'invite')}
+            onLogin={() => openAuth('login', 'invite')}
+            onDiscard={clearInvite}
+          />
+        ) : (
+          <Suspense fallback={<div className="landing-fallback" aria-busy="true" />}>
+            <Landing onStart={startNewCase} onLead={openLead} />
+          </Suspense>
+        ))}
+
+        {user && inviteToken && (
           <div className="invite-banner">
             <Mail size={20} />
             <div>
-              <strong>Você recebeu um convite para participar de um caso</strong>
-              <span>{!user
-                ? 'Entre ou crie sua conta com o mesmo e-mail usado no convite.'
+              <strong>{inviteGone
+                ? 'Este convite não funciona mais'
+                : inviter ? `${inviter} convidou você` : 'Você recebeu um convite'}</strong>
+              <span>{inviteGone
+                ? invitePreview.error.message
                 : user.email_verified === false
                   ? `Antes, confirme o e-mail ${user.email} pelo link que enviamos. Depois, volte aqui e aceite o convite: ele fica guardado neste navegador.`
-                  : 'Vincule o caso à sua conta para acessar o papel que foi atribuído.'}</span>
+                  : `Aceitar o convite só abre o caso para você ver. Não é concordar com nenhum valor.${invitePreview?.data ? ` O convite é para ${invitePreview.data.email_hint}.` : ''}`}</span>
             </div>
             <div className="invite-banner-actions">
-              {user ? (
-                <button type="button" className="button primary" onClick={acceptPendingInvite} disabled={isPending('accept-invite')}>Aceitar convite</button>
-              ) : (
-                <button type="button" className="button primary" onClick={() => openAuth('login')}>Entrar para aceitar</button>
+              {!inviteGone && (
+                <button type="button" className="button primary" onClick={acceptPendingInvite} disabled={isPending('accept-invite') || user.email_verified === false}>Aceitar convite</button>
               )}
               <button type="button" className="button ghost" onClick={clearInvite} disabled={isPending('accept-invite')}>Descartar convite</button>
             </div>
@@ -887,6 +929,7 @@ export default function App() {
           <Suspense fallback={<LoadingState />}>
             <Workspace
               workspaceRef={workspaceRef}
+              waitingInvite={Boolean(inviteToken)}
               cases={cases}
               caseData={caseData}
               showCreate={showCreate}
@@ -964,12 +1007,12 @@ export default function App() {
 const AUTH_COPY = {
   register: {
     title: 'Crie sua conta',
-    description: 'Uma conta permite receber convites, acessar apenas os casos vinculados e atuar com o papel correto. Confirmamos seu e-mail antes do primeiro ato no procedimento.',
+    description: 'Leva um minuto. Só você e a outra pessoa do acerto veem o que for enviado.',
     submit: 'Criar conta'
   },
   login: {
-    title: 'Entre na plataforma',
-    description: 'Uma conta permite receber convites, acessar apenas os casos vinculados e atuar com o papel correto.',
+    title: 'Entre na sua conta',
+    description: 'Continue de onde parou.',
     submit: 'Entrar'
   },
   forgot: {
@@ -984,22 +1027,22 @@ const AUTH_COPY = {
 const AUTH_CONTEXT_COPY = {
   start: {
     register: {
-      title: 'Crie sua conta para abrir o caso',
-      description: 'Para abrir o caso você precisa de uma conta. Depois do cadastro enviamos um link para confirmar seu e-mail; sem a confirmação não é possível abrir o caso nem anexar documentos.'
+      title: 'Crie sua conta para abrir o acerto',
+      description: 'Leva um minuto. Depois é só convidar a outra pessoa e enviar os documentos.'
     },
     login: {
-      title: 'Entre para abrir o caso',
-      description: 'Entre com a conta que você já tem. Se o e-mail ainda não foi confirmado, confirme-o antes de abrir o caso.'
+      title: 'Entre para abrir o acerto',
+      description: 'Use a conta que você já tem.'
     }
   },
   invite: {
     register: {
       title: 'Crie a conta com o e-mail do convite',
-      description: 'Use o mesmo e-mail que recebeu o convite: ele vale só para esse endereço. Depois do cadastro, abra o link do convite para vincular o caso à conta.'
+      description: 'O convite vale só para esse endereço. Depois do cadastro, confirme o e-mail e volte aqui: o convite fica guardado neste navegador.'
     },
     login: {
       title: 'Entre com o e-mail do convite',
-      description: 'Use a conta cadastrada com o mesmo e-mail que recebeu o convite: ele vale só para esse endereço.'
+      description: 'O convite vale só para o endereço em que foi feito. Se a sua conta usa outro e-mail, peça um convite novo para ele.'
     }
   }
 }
@@ -1009,12 +1052,12 @@ function AuthPanel({ mode, context = 'default', setMode, busy, error, onSubmit, 
   return (
     <section className="auth-panel">
       <div>
-        <span className="section-label">Acesso protegido</span>
+        <span className="section-label">{mode === 'register' ? 'Criar conta' : 'Entrar'}</span>
         <h2 id="auth-dialog-title">{copy.title}</h2>
         <p>{copy.description}</p>
         {mode === 'register' && (
           <p className="auth-callout" role="note">
-            <Mail size={16} aria-hidden="true" /> Você vai precisar confirmar o e-mail: enviamos um link logo após o cadastro.
+            <Mail size={16} aria-hidden="true" /> Depois do cadastro, abra o link que enviamos para confirmar o seu e-mail.
           </p>
         )}
         {mode === 'register' && (
@@ -1040,12 +1083,12 @@ function AuthPanel({ mode, context = 'default', setMode, busy, error, onSubmit, 
         )}
         <label className="mini-field">
           <span>E-mail</span>
-          <input name="email" type="email" required placeholder="voce@empresa.com" />
+          <input name="email" type="email" required placeholder="voce@exemplo.com" autoComplete="email" />
         </label>
         {mode !== 'forgot' && (
           <label className="mini-field">
             <span>Senha</span>
-            <input name="password" type="password" minLength={mode === 'register' ? 10 : 1} required placeholder="Mínimo de 10 caracteres" />
+            <input name="password" type="password" minLength={mode === 'register' ? 10 : 1} required placeholder={mode === 'register' ? 'Mínimo de 10 caracteres' : 'Sua senha'} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} />
           </label>
         )}
         <div className="auth-error"><LiveMessage type="error" text={error} /></div>

@@ -1,15 +1,12 @@
 import { useMemo, useState } from 'react'
-import { HeroArt } from './ValinorMark.jsx'
+import Estimate from './Estimate.jsx'
 import {
   ArrowRight,
   Building2,
   Check,
-  Clock,
-  FileSearch,
   FileText,
   Mail,
   Scale,
-  Wallet,
   X
 } from 'lucide-react'
 import { CONTACT_EMAIL } from './shared.js'
@@ -22,7 +19,7 @@ import './landing.css'
 // - nenhum número do Judiciário sem fonte oficial, data, abrangência e método;
 // - nenhuma métrica da Valinor que o piloto ainda não tenha observado;
 // - o exemplo e a demonstração usam dados sintéticos, marcados como tal;
-// - o simulador só usa premissas que a própria pessoa digita.
+// - a estimativa do topo e o simulador só usam o que a própria pessoa digita.
 // ---------------------------------------------------------------------------
 
 // Preço do procedimento por caso. Com `null`, a página mostra "sob consulta"
@@ -32,26 +29,26 @@ const PRICE_PER_CASE = null
 // Contato: VITE_PILOT_EMAIL, senão o e-mail de contato do site.
 const PILOT_EMAIL = (import.meta.env.VITE_PILOT_EMAIL || '').trim() || CONTACT_EMAIL
 
-const PILLARS = [
-  { icon: Clock, title: 'Menos tempo', text: 'Sem pauta de audiência: cada parte age no seu tempo, dentro dos prazos do caso.' },
-  { icon: Wallet, title: 'Menos custos', text: 'Sem deslocamento, sem advogado obrigatório e sem custas judiciais.' },
-  { icon: FileSearch, title: 'Fundamentação rastreável', text: 'Cada valor ligado ao documento, ao trecho, à cláusula e à fórmula.' }
+const PROMISES = [
+  'A outra pessoa vê os mesmos documentos e a mesma conta.',
+  'Só vira acordo se os dois aceitarem.',
+  'Sem audiência e sem advogado obrigatório.'
 ]
 
 const SIDES = {
   landlord: [
-    'Aluguel, encargos e reparos calculados com prova, não com estimativa.',
-    'Vistoria de saída lida ao lado da de entrada, item por item.',
+    'Aluguel, contas e reparos calculados a partir dos documentos.',
+    'Vistoria de saída comparada com a de entrada, item por item.',
     'Termo de acordo ou documento organizado, se precisar ir à Justiça.'
   ],
   tenant: [
-    'Caução, rendimentos e cada desconto à vista, com documento e fórmula.',
-    'Contestação item por item, sem travar o resto do acerto.',
+    'Caução, rendimentos e cada desconto à vista, com o documento que o sustenta.',
+    'Dá para discordar de um item sem travar o resto.',
     'Desgaste natural separado de dano.'
   ],
   common: [
     'As mesmas regras e o mesmo material para os dois lados.',
-    'Ninguém é obrigado a aceitar a proposta nem a ficar no procedimento.',
+    'Ninguém é obrigado a aceitar a proposta nem a continuar.',
     'Tudo online, sem audiência e sem deslocamento.'
   ]
 }
@@ -186,6 +183,12 @@ const RECORD_CONTENTS = [
   'Verificações de integridade: hashes, assinatura e trilha de auditoria'
 ]
 
+const SIMPLE_STEPS = [
+  ['Envie o que tiver', 'Contrato, vistorias e comprovantes, em PDF ou foto. A tela pede um por vez.'],
+  ['Convide a outra pessoa', 'Mande o link pelo WhatsApp. Ela vê o que você enviou, responde e envia o que tem.'],
+  ['Confiram e fechem', 'A Valinor faz a conta e mostra de onde saiu cada valor. Se os dois aceitarem, sai o termo de acordo em PDF.']
+]
+
 const STEPS = [
   ['Partes e imóvel', 'Locador e locatário aderem às mesmas regras.'],
   ['Contrato', 'Prazo, aluguel, caução, multa e encargos.'],
@@ -260,16 +263,14 @@ export default function Landing({ onStart, onLead }) {
   return (
     <div className="landing">
       <Hero onStart={onStart} />
-      <BothSides />
       <HowItWorks />
       <Demo />
-      <ForAgencies onLead={openLead} mailHref={agencyMailHref} />
-      <Comparison />
-      <Traceability />
-      <Guarantees />
+      <BothSides />
       <Scope />
       <Costs />
+      <ForAgencies onLead={openLead} mailHref={agencyMailHref} />
       <Faq />
+      <Method />
       <ClosingBand mailHref={mailHref} onStart={onStart} onLead={openLead} />
     </div>
   )
@@ -279,30 +280,45 @@ function Hero({ onStart }) {
   return (
     <section className="intro" aria-labelledby="landing-title">
       <div className="intro-copy">
-        <span className="eyebrow">Acerto de saída de locação residencial · piloto</span>
-        <h1 id="landing-title">Resolva o acerto da locação com <em>menos tempo</em>, menos custos e mais transparência.</h1>
+        <span className="eyebrow">Acerto de saída de imóvel residencial · piloto</span>
+        <h1 id="landing-title">Saiu do imóvel? Descubra <em>quanto da caução volta</em>.</h1>
         <p>
-          Locador e locatário enviam as provas e conferem a mesma conta, item por item.
-          Ninguém é obrigado a aceitar a proposta.
+          Faça a conta agora, sem cadastro. Depois, inquilino e proprietário conferem juntos,
+          com os documentos, e fecham o acerto pelo celular.
         </p>
-        <div className="intro-actions">
-          <button type="button" className="button gold" onClick={onStart}>
-            Abrir um acerto <ArrowRight size={17} />
-          </button>
-          <a className="button ghost-light" href="#demonstracao">Ver uma demonstração</a>
+        <ul className="intro-promises">
+          {PROMISES.map((item) => <li key={item}><Check size={17} aria-hidden="true" />{item}</li>)}
+        </ul>
+        <div className="intro-links">
+          <a href="#demonstracao">Ver um exemplo de conta</a>
+          <a href="#imobiliarias"><Building2 size={15} aria-hidden="true" /> É imobiliária?</a>
         </div>
-        <a className="intro-agency-link" href="#imobiliarias"><Building2 size={15} aria-hidden="true" /> É imobiliária? Conheça o piloto</a>
       </div>
-      <aside className="intro-art" aria-hidden="true"><HeroArt /></aside>
-      <ul className="intro-pillars">
-        {PILLARS.map(({ icon: Icon, title, text }) => (
-          <li key={title}>
-            <Icon size={20} aria-hidden="true" />
-            <strong>{title}</strong>
-            <span>{text}</span>
-          </li>
-        ))}
-      </ul>
+      <Estimate onStart={onStart} />
+    </section>
+  )
+}
+
+// Método, garantias e comparação com a Justiça: para quem quer conferir antes de
+// confiar. Fica recolhido para não ficar no caminho de quem só quer resolver.
+function Method() {
+  return (
+    <section className="lp-section" id="metodo" aria-labelledby="method-title">
+      <SectionHead id="method-title" label="Para conferir antes de confiar" title="O método, os limites e as leis." />
+      <div className="faq method">
+        <details>
+          <summary>Como a Valinor chega a cada valor</summary>
+          <Traceability />
+        </details>
+        <details>
+          <summary>O que o procedimento garante, e o que ele não faz</summary>
+          <Guarantees />
+        </details>
+        <details>
+          <summary>Valinor ou Justiça: o que muda</summary>
+          <Comparison />
+        </details>
+      </div>
     </section>
   )
 }
@@ -320,16 +336,16 @@ function SectionHead({ id, label, title, children }) {
 function BothSides() {
   return (
     <section className="lp-section" id="vantagens" aria-labelledby="sides-title">
-      <SectionHead id="sides-title" label="II · Para os dois lados" title="As mesmas regras, o mesmo material, a mesma conta.">
+      <SectionHead id="sides-title" label="Para os dois lados" title="As mesmas regras, o mesmo material, a mesma conta.">
         A Valinor não representa nenhum dos lados.
       </SectionHead>
       <div className="sides">
         <article className="side">
-          <h3>Para o locador</h3>
+          <h3>Para o proprietário</h3>
           <ul>{SIDES.landlord.map((item) => <li key={item}><Check size={16} aria-hidden="true" />{item}</li>)}</ul>
         </article>
         <article className="side">
-          <h3>Para o locatário</h3>
+          <h3>Para o inquilino</h3>
           <ul>{SIDES.tenant.map((item) => <li key={item}><Check size={16} aria-hidden="true" />{item}</li>)}</ul>
         </article>
       </div>
@@ -343,11 +359,11 @@ function BothSides() {
 
 function Comparison() {
   return (
-    <section className="lp-section" id="comparacao" aria-labelledby="compare-title">
-      <SectionHead id="compare-title" label="VI · Comparação com a via judicial" title="Justiça ou Valinor: o que muda no acerto.">
+    <div className="method-body" id="comparacao">
+      <p className="method-lead">
         A Justiça decide e obriga; a Valinor não. Ela serve a quem quer chegar a um acordo mais cedo,
         com a conta à vista, sem abrir mão da Justiça.
-      </SectionHead>
+      </p>
       <div className="compare-table" role="table" aria-label="Via judicial e Valinor">
         <div className="compare-row compare-head" role="row">
           <span role="columnheader">Ponto</span>
@@ -398,7 +414,7 @@ function Comparison() {
         <summary>Simular os custos com os seus números</summary>
         <Simulator />
       </details>
-    </section>
+    </div>
   )
 }
 
@@ -407,7 +423,7 @@ function ForAgencies({ onLead, mailHref }) {
     <section className="lp-section" id="imobiliarias" aria-labelledby="agency-title">
       <div className="agency-band">
         <div className="agency-copy">
-          <span className="section-label">V · Para imobiliárias</span>
+          <span className="section-label">Para imobiliárias</span>
           <h2 id="agency-title">Leve o acerto de saída da sua carteira para um só lugar.</h2>
           <p>
             Estamos abrindo o piloto para imobiliárias que acompanham saídas de locação residencial.
@@ -526,17 +542,23 @@ function Simulator() {
 function HowItWorks() {
   return (
     <section className="lp-section" id="como" aria-labelledby="how-title">
-      <SectionHead id="how-title" label="III · Como funciona" title="Oito etapas, com responsável e próximo passo sempre à vista." />
-      <ol className="how-steps how-eight">
-        {STEPS.map(([title, text], index) => (
+      <SectionHead id="how-title" label="Como funciona" title="Três passos, no seu tempo." />
+      <ol className="how-steps how-three">
+        {SIMPLE_STEPS.map(([title, text], index) => (
           <li key={title}>
-            <span className="how-number">{['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][index]}</span>
+            <span className="how-number">{index + 1}</span>
             <strong>{title}</strong>
             <p>{text}</p>
           </li>
         ))}
       </ol>
-      <p className="how-caption">Os prazos de cada etapa são os do caso. A Valinor não promete duração: depende de as partes apresentarem e responderem.</p>
+      <details className="lp-more">
+        <summary>Ver as oito etapas em detalhe</summary>
+        <ol className="how-list">
+          {STEPS.map(([title, text]) => <li key={title}><strong>{title}.</strong> {text}</li>)}
+        </ol>
+        <p className="how-caption">A Valinor não promete duração: depende de os dois enviarem e responderem.</p>
+      </details>
     </section>
   )
 }
@@ -558,7 +580,7 @@ function Demo() {
   )
   return (
     <section className="lp-section" id="demonstracao" aria-labelledby="demo-title">
-      <SectionHead id="demo-title" label="IV · Demonstração interativa" title="Clique em um lançamento e veja de onde ele vem.">
+      <SectionHead id="demo-title" label="Exemplo" title="Toque em um valor e veja de onde ele vem.">
         Caso fictício, com documentos sintéticos criados para esta página. Nenhum dado é de pessoa real.
       </SectionHead>
       <article className="demo">
@@ -625,10 +647,10 @@ function Demo() {
 
 function Traceability() {
   return (
-    <section className="lp-section" id="rastreabilidade" aria-labelledby="trace-title">
-      <SectionHead id="trace-title" label="VII · Rastreabilidade" title="Você sabe de onde vem cada conclusão.">
+    <div className="method-body" id="rastreabilidade">
+      <p className="method-lead">
         Cada valor pode ser conferido no documento que lhe deu origem.
-      </SectionHead>
+      </p>
       <div className="trace-two-ways">
         <article>
           <h3>Da conclusão para a evidência</h3>
@@ -648,14 +670,13 @@ function Traceability() {
         </ul>
       </details>
       <p className="trace-warning"><strong>Rastrear não garante que a conta está certa.</strong> Permite conferir: se o trecho citado não sustenta o valor, conteste. A Valinor mostra as fontes e os cálculos, não o raciocínio interno do modelo.</p>
-    </section>
+    </div>
   )
 }
 
 function Guarantees() {
   return (
-    <section className="lp-section" id="garantias" aria-labelledby="guarantees-title">
-      <SectionHead id="guarantees-title" label="VIII · Garantias e limites" title="O que o procedimento garante, e o que ele não faz." />
+    <div className="method-body" id="garantias">
       <ul className="legal-grid legal-three">
         {GUARANTEES.map(([title, text]) => (
           <li key={title}><span className="path-icon"><Scale size={20} /></span><strong>{title}</strong><p>{text}</p></li>
@@ -681,14 +702,14 @@ function Guarantees() {
           </ul>
         </article>
       </div>
-    </section>
+    </div>
   )
 }
 
 function Scope() {
   return (
     <section className="lp-section" id="escopo" aria-labelledby="scope-title">
-      <SectionHead id="scope-title" label="IX · Casos cobertos" title="Fim de locação residencial, entre locador e locatário.">
+      <SectionHead id="scope-title" label="O que entra" title="Saída de imóvel residencial, entre inquilino e proprietário.">
         Fora do escopo, o sistema se abstém e diz por quê, em vez de arriscar um palpite.
       </SectionHead>
       <div className="scope-compare">
@@ -708,16 +729,16 @@ function Scope() {
 function Costs() {
   return (
     <section className="lp-section" id="custos" aria-labelledby="costs-title">
-      <SectionHead id="costs-title" label="X · Custos" title="Um preço por caso, conhecido antes de começar." />
+      <SectionHead id="costs-title" label="Quanto custa" title="Um preço por acerto, combinado antes de começar." />
       <div className="costs">
         <p className="costs-price"><span>Preço do procedimento</span><b>{PRICE_PER_CASE == null ? 'Sob consulta no piloto' : brl(PRICE_PER_CASE * 100)}</b></p>
         <ul className="record-list">
           {['Ambiente para as duas partes, do primeiro documento ao documento final.',
-            'Leitura dos documentos, memória de cálculo e proposta.',
-            'Manifestação por lançamento e histórico verificável.',
+            'Leitura dos documentos, conta detalhada e proposta.',
+            'Resposta item por item e histórico completo.',
             'Sem custas judiciais e sem advogado obrigatório.'].map((item) => <li key={item}><Check size={16} aria-hidden="true" />{item}</li>)}
         </ul>
-        <p className="costs-note">No Juizado Especial, o primeiro grau não tem custas: ali, a diferença vem do tempo e do deslocamento. Use o simulador com os seus números.</p>
+        <p className="costs-note">No Juizado Especial, o primeiro grau não tem custas: ali, a diferença vem do tempo e do deslocamento. Use o simulador, no fim da página, com os seus números.</p>
       </div>
     </section>
   )
@@ -726,7 +747,7 @@ function Costs() {
 function Faq() {
   return (
     <section className="lp-section" id="perguntas" aria-labelledby="faq-title">
-      <SectionHead id="faq-title" label="XI · Perguntas frequentes" title="O que costumam perguntar antes de abrir um acerto." />
+      <SectionHead id="faq-title" label="Perguntas" title="O que costumam perguntar antes de abrir um acerto." />
       <div className="faq">
         {FAQ.map(([question, answer]) => (
           <details key={question}>
@@ -743,8 +764,8 @@ function ClosingBand({ mailHref, onStart, onLead }) {
   return (
     <section className="closing-band" id="comecar" aria-labelledby="closing-title">
       <div>
-        <h2 id="closing-title">Tem um acerto de saída para resolver?</h2>
-        <p>Abra o caso e convide a outra parte. Vocês veem o mesmo material e a mesma conta, e ninguém é obrigado a aceitar.</p>
+        <h2 id="closing-title">Pronto para resolver com a outra pessoa?</h2>
+        <p>Abra o acerto, mande o convite pelo WhatsApp e confiram a mesma conta. Ninguém é obrigado a aceitar.</p>
       </div>
       <div className="pilot-actions">
         <button type="button" className="button gold" onClick={onStart}>

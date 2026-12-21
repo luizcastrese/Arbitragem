@@ -47,6 +47,13 @@ class InvitationRequest(BaseModel):
         return value
 
 
+class ResendInvitationRequest(BaseModel):
+    """Corpo opcional do reenvio: só serve para corrigir o e-mail convidado."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+    email: str = Field(min_length=5, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
 class AcceptInvitationRequest(BaseModel):
     token: str = Field(min_length=20, max_length=300)
 

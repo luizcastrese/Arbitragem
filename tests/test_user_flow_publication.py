@@ -117,6 +117,97 @@ def test_shared_invitation_link_needs_a_confirmed_email_in_production(client, mo
     assert client.get(f"/cases/{case_id}", headers={"X-Session-Token": company["session_token"]}).status_code == 200
 
 
+def test_invitation_preview_shows_who_invited_and_nothing_else(client, monkeypatch):
+    """Quem abre o link vê o contexto antes do cadastro, sem dados do caso.
+
+    O link circula por WhatsApp: a prévia não traz título, documentos nem o
+    e-mail completo, e olhar não gasta o convite.
+    """
+    _production(monkeypatch)
+    claimant = register_user(client, "Cliente Carlos", "cliente@example.com")
+    case_id, invitation = open_case_between(client, claimant, "empresa@example.com")
+    client.cookies.clear()
+
+    preview = client.post("/invitations/preview", json={"token": invitation["acceptance_token"]})
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert set(body) == {
+        "role", "inviter_name", "invited_name", "matter_framework_id", "email_hint", "expires_at",
+    }
+    assert body["inviter_name"] == "Cliente Carlos"
+    assert body["invited_name"] == "Empresa Delta"
+    assert body["email_hint"] == "e****@example.com"
+    for private in ("Cobrança contestada", "empresa@example.com", "cliente@example.com", case_id):
+        assert private not in preview.text
+
+    # Olhar de novo continua funcionando, e o convite ainda pode ser aceito.
+    assert client.post("/invitations/preview", json={"token": invitation["acceptance_token"]}).status_code == 200
+    company = register_user(client, "Empresa Delta", "empresa@example.com")
+    accepted = client.post("/invitations/accept", headers={"X-Session-Token": company["session_token"]},
+                           json={"token": invitation["acceptance_token"]})
+    assert accepted.status_code == 200, accepted.text
+    used = client.post("/invitations/preview", json={"token": invitation["acceptance_token"]})
+    assert used.status_code == 404
+    assert "Cliente Carlos" not in used.text
+
+
+def test_wrong_invitation_email_can_be_corrected_and_the_old_link_dies(client):
+    claimant = register_user(client, "Cliente Carlos", "cliente@example.com")
+    case_id, invitation = open_case_between(client, claimant, "errado@example.com")
+    actor = {"X-Actor-Token": claimant["session_token"]}
+    url = f"/cases/{case_id}/invitations/{invitation['id']}/resend"
+    assert client.post(url, headers=actor, json={"email": "sem-arroba"}).status_code == 422
+
+    fixed = client.post(url, headers=actor, json={"email": " Empresa@Example.com "})
+    assert fixed.status_code == 200, fixed.text
+    assert (fixed.json()["id"], fixed.json()["email"]) == (invitation["id"], "empresa@example.com")
+
+    # Quem recebeu o link no endereço errado não entra mais no caso.
+    stranger = register_user(client, "Outra Pessoa", "errado@example.com")
+    company = register_user(client, "Empresa Delta", "empresa@example.com")
+    for person, token, expected in (
+        (stranger, invitation["acceptance_token"], False),
+        (stranger, fixed.json()["acceptance_token"], False),
+        (company, fixed.json()["acceptance_token"], True),
+    ):
+        answer = client.post("/invitations/accept", headers={"X-Session-Token": person["session_token"]},
+                             json={"token": token})
+        assert (answer.status_code == 200) is expected, answer.text
+
+    # Convite aceito não muda de dono.
+    late = client.post(url, headers=actor, json={"email": "outro@example.com"})
+    assert late.status_code == 409
+
+
+def test_invitation_preview_refuses_links_that_no_longer_work(client):
+    from datetime import timedelta
+
+    from app.db.models import Invitation, utc_now
+    from app.db.session import get_db
+    from app.main import app
+
+    claimant = register_user(client, "Cliente Carlos", "cliente@example.com")
+    case_id, invitation = open_case_between(client, claimant, "empresa@example.com")
+    resent = client.post(
+        f"/cases/{case_id}/invitations/{invitation['id']}/resend",
+        headers={"X-Actor-Token": claimant["session_token"]},
+    ).json()
+
+    unknown = client.post("/invitations/preview", json={"token": "x" * 40})
+    replaced = client.post("/invitations/preview", json={"token": invitation["acceptance_token"]})
+    assert unknown.status_code == replaced.status_code == 404
+    # A resposta não diz se o link algum dia existiu.
+    assert unknown.json() == replaced.json()
+
+    db = next(app.dependency_overrides[get_db]())
+    pending = db.query(Invitation).filter(Invitation.id == resent["id"]).one()
+    pending.expires_at = utc_now() - timedelta(minutes=1)
+    db.commit()
+    expired = client.post("/invitations/preview", json={"token": resent["acceptance_token"]})
+    assert expired.status_code == 404
+    assert "expirou" in expired.json()["detail"]
+
+
 def test_invitation_can_be_reissued_when_the_link_is_lost(client):
     """Quem convidou e perdeu o link não pode ficar preso.
 

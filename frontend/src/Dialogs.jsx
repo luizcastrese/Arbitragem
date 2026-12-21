@@ -89,9 +89,9 @@ export function InviteDialog({ onClose, onLogin, onRegister, hasToken }) {
             <li>
               {hasToken
                 ? 'Aceite o convite no aviso que aparece no topo da página.'
-                : 'Abra de novo o link que veio no e-mail; ele vincula o caso à sua conta.'}
+                : 'Abra de novo o link que chegou por WhatsApp ou e-mail e aceite o convite.'}
             </li>
-            <li>Leia os termos e aceite participar. O seu papel no caso aparece na tela do caso.</li>
+            <li>Leia os termos e confirme se quer participar. Isso não é aceitar nenhum valor.</li>
           </ol>
           <div className="dialog-actions">
             <button type="button" className="button ghost" onClick={onRegister}>
