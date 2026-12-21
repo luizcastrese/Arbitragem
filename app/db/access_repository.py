@@ -364,14 +364,22 @@ def create_invitation(
     return token, invitation
 
 
-def reissue_invitation(db: Session, invitation: Invitation) -> tuple[str, Invitation]:
+def reissue_invitation(
+    db: Session, invitation: Invitation, email: Optional[str] = None
+) -> tuple[str, Invitation]:
     """Gera um token novo, revoga o anterior e reabre a validade.
 
     O banco só guarda o hash: o token antigo deixa de aceitar na hora.
-    Convites já aceitos não voltam a circular.
+    Convites já aceitos não voltam a circular. Com `email`, corrige o endereço
+    do mesmo convite: quem recebeu o link no endereço errado perde o acesso.
     """
     if invitation.status != "pending":
         raise ValueError("Só é possível reenviar um convite pendente")
+    corrected = email.strip().lower() if email else invitation.email
+    if corrected != invitation.email:
+        if find_pending_invitation(db, invitation.case_id, corrected, invitation.role):
+            raise ValueError("Já existe um convite pendente para este e-mail e papel.")
+        invitation.email = corrected
     token = secrets.token_urlsafe(40)
     invitation.token_hash = hash_access_token(token)
     invitation.expires_at = utc_now() + timedelta(days=7)

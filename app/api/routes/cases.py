@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import secrets
 from datetime import datetime
+from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
@@ -57,6 +58,7 @@ from app.schemas import (
     CreateCaseRequest,
     DeadlineRequest,
     InvitationRequest,
+    ResendInvitationRequest,
 )
 
 router = APIRouter()
@@ -232,6 +234,7 @@ def _invitation_delivery_payload(invitation, token: str, case) -> dict:
 def resend_invitation(
     case_id: str,
     invitation_id: str,
+    payload: Optional[ResendInvitationRequest] = None,
     x_actor_token: str = Header(default=""),
     db: Session = Depends(get_db),
 ):
@@ -239,7 +242,7 @@ def resend_invitation(
 
     Sem isto, um convite perdido ou um e-mail que não chegou deixa a
     contraparte sem entrada — e um segundo POST /invitations colide com o
-    pendente.
+    pendente. Com `email`, corrige o endereço do mesmo convite.
     """
     case = _case_or_404(db, case_id)
     actor_role = _require_procedure_party(db, case, x_actor_token)
@@ -249,10 +252,12 @@ def resend_invitation(
     )
     if invitation is None:
         raise HTTPException(status_code=404, detail="Convite não encontrado")
+    previous_email = invitation.email
     try:
-        token, invitation = reissue_invitation(db, invitation)
+        token, invitation = reissue_invitation(db, invitation, payload.email if payload else None)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    email_changed = invitation.email != previous_email
     append_audit(
         db,
         case,
@@ -262,6 +267,7 @@ def resend_invitation(
             "role": invitation.role,
             "invitation_id": invitation.id,
             "actor": actor_role,
+            "email_changed": email_changed,
         },
     )
     db.commit()

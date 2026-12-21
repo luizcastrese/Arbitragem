@@ -1118,11 +1118,12 @@ function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders,
     })
   }
 
-  async function resendInvite(invitation) {
-    await run('Reenviando convite...', async () => {
+  async function resendInvite(invitation, email) {
+    await run(email ? 'Trocando o e-mail do convite...' : 'Reenviando convite...', async () => {
       const data = await request(`/cases/${caseData.id}/invitations/${invitation.id}/resend`, {
         method: 'POST',
-        headers: actorHeaders(caseData.id, 'manager')
+        headers: { ...(email ? { 'Content-Type': 'application/json' } : {}), ...actorHeaders(caseData.id, 'manager') },
+        ...(email ? { body: JSON.stringify({ email }) } : {})
       })
       setInviteLink(invitationUrl(data) ? { url: invitationUrl(data), email: data.email } : null)
       setInviteNotice(invitationDeliveryMessage(data))
@@ -1210,6 +1211,19 @@ function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders,
                 </button>
               )}
             </span>
+          ))}
+          {canConduct && rental && pendingInvites.filter((item) => item.role === guest).map((invitation) => (
+            <details className="memory-details" key={`fix-${invitation.id}`}>
+              <summary>Trocar o e-mail do convite</summary>
+              <form className="compact-form invite-one" onSubmit={(event) => {
+                event.preventDefault()
+                resendInvite(invitation, new FormData(event.currentTarget).get('email'))
+              }}>
+                <input name="email" type="email" required placeholder={`E-mail certo de ${caseData[guest]}`} aria-label={`E-mail certo de ${caseData[guest]}`} autoComplete="off" />
+                <button className="button primary" disabled={busy}>Trocar e gerar novo link</button>
+              </form>
+              <small>O link anterior deixa de valer.</small>
+            </details>
           ))}
           {canConduct && rental && !guestInvited && <form className="compact-form invite-one" onSubmit={invite}>
             <input type="hidden" name="role" value={guest} />

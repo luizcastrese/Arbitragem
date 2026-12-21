@@ -151,6 +151,34 @@ def test_invitation_preview_shows_who_invited_and_nothing_else(client, monkeypat
     assert "Cliente Carlos" not in used.text
 
 
+def test_wrong_invitation_email_can_be_corrected_and_the_old_link_dies(client):
+    claimant = register_user(client, "Cliente Carlos", "cliente@example.com")
+    case_id, invitation = open_case_between(client, claimant, "errado@example.com")
+    actor = {"X-Actor-Token": claimant["session_token"]}
+    url = f"/cases/{case_id}/invitations/{invitation['id']}/resend"
+    assert client.post(url, headers=actor, json={"email": "sem-arroba"}).status_code == 422
+
+    fixed = client.post(url, headers=actor, json={"email": " Empresa@Example.com "})
+    assert fixed.status_code == 200, fixed.text
+    assert (fixed.json()["id"], fixed.json()["email"]) == (invitation["id"], "empresa@example.com")
+
+    # Quem recebeu o link no endereço errado não entra mais no caso.
+    stranger = register_user(client, "Outra Pessoa", "errado@example.com")
+    company = register_user(client, "Empresa Delta", "empresa@example.com")
+    for person, token, expected in (
+        (stranger, invitation["acceptance_token"], False),
+        (stranger, fixed.json()["acceptance_token"], False),
+        (company, fixed.json()["acceptance_token"], True),
+    ):
+        answer = client.post("/invitations/accept", headers={"X-Session-Token": person["session_token"]},
+                             json={"token": token})
+        assert (answer.status_code == 200) is expected, answer.text
+
+    # Convite aceito não muda de dono.
+    late = client.post(url, headers=actor, json={"email": "outro@example.com"})
+    assert late.status_code == 409
+
+
 def test_invitation_preview_refuses_links_that_no_longer_work(client):
     from datetime import timedelta
 
