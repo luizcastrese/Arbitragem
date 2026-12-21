@@ -184,7 +184,7 @@ function ChecklistUpload({ item, onUpload, busy }) {
   </label>
 }
 
-export function RentalChecklist({ caseData, view, roles, onSubmit, onUpload, busy }) {
+export function RentalChecklist({ caseData, view, roles, onSubmit, onUpload, busy, actingAs, setActingAs }) {
   if (!view) return null
   const canAct = roles.claimant || roles.respondent
   // Documentos só entram enquanto o conjunto não foi travado.
@@ -199,6 +199,13 @@ export function RentalChecklist({ caseData, view, roles, onSubmit, onUpload, bus
         <p>Envie o PDF no próprio item: ele entra no caso já vinculado. O status vem desse vínculo, da resposta da outra parte e das marcações de cada um; apresentado não quer dizer suficiente.</p>
       </div>
     </header>
+    {/* Com os dois papéis, é preciso dizer em nome de quem se envia e se marca. */}
+    {canAct && roles.claimant && roles.respondent && setActingAs && view.statements_open && <label className="acting-as">Enviar e marcar como
+      <select value={actingAs || ''} onChange={e => setActingAs(e.target.value)}>
+        <option value="claimant">{names.claimant}</option>
+        <option value="respondent">{names.respondent}</option>
+      </select>
+    </label>}
     <ul className="checklist">
       {view.checklist.map(item => <li key={item.key}>
         <div className="checklist-head">
@@ -281,7 +288,8 @@ export default function RentalCase({ caseData, roles, request, run, actorHeaders
 
   const hasMemory = Boolean(caseData?.locked_manifest?.rental_memory)
   const memory = <RentalMemory key="memory" caseData={caseData} roles={roles} view={view} onSubmit={submit} busy={busy} actingAs={actingAs} setActingAs={setActingAs} />
-  const checklist = <RentalChecklist key="checklist" caseData={caseData} view={view} roles={roles} onSubmit={submit} onUpload={uploadToItem} busy={busy} />
+  const checklist = <RentalChecklist key="checklist" caseData={caseData} view={view} roles={roles} onSubmit={submit} onUpload={uploadToItem} busy={busy}
+    actingAs={actingAs} setActingAs={setActingAs} />
 
   return <>
     <RentalJourney caseData={caseData} view={view} roles={roles} />

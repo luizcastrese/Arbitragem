@@ -91,7 +91,7 @@ export function InviteDialog({ onClose, onLogin, onRegister, hasToken }) {
                 ? 'Aceite o convite no aviso que aparece no topo da página.'
                 : 'Abra de novo o link que veio no e-mail; ele vincula o caso à sua conta.'}
             </li>
-            <li>Leia os termos e aceite participar. Quem é locador e quem é locatário sai do contrato.</li>
+            <li>Leia os termos e aceite participar. O seu papel no caso aparece na tela do caso.</li>
           </ol>
           <div className="dialog-actions">
             <button type="button" className="button ghost" onClick={onRegister}>
