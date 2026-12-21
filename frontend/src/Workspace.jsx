@@ -1,4 +1,4 @@
-import RentalCase from './RentalJourney.jsx'
+import RentalCase, { RentalRevision, UPLOAD_ACCEPT, textSourceNote } from './RentalJourney.jsx'
 import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Circle,
   Clock3,
+  Copy,
   Download,
   FileCheck2,
   FileText,
@@ -19,6 +20,7 @@ import {
   Scale,
   Search,
   ShieldCheck,
+  Send,
   Upload,
   Eye,
   FolderOpen,
@@ -33,6 +35,8 @@ import {
   RENTAL_STATUS_LABELS,
   formatApiDetail,
   invitationDeliveryMessage,
+  invitationMessage,
+  invitationUrl,
   matterLabel,
   oppositeRole,
   roleLabel,
@@ -892,6 +896,20 @@ function DecisionRecordCard({ caseData, isPending, run }) {
     }, { key: 'download:record', exclusive: false })
   }
 
+  async function downloadPdf() {
+    await run('Gerando o termo em PDF...', async () => {
+      const response = await fetch(`${API_BASE}/cases/${caseData.id}/decision-record.pdf`, {
+        credentials: 'include'
+      })
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}))
+        throw new Error(formatApiDetail(data.detail, 'Não foi possível gerar o termo em PDF'))
+      }
+      const prefix = kind === 'agreement' ? 'termo-de-acordo' : 'termo-de-encerramento'
+      saveBlob(await response.blob(), `${prefix}-valinor-${caseData.id.slice(0, 8)}-${record.record_number}.pdf`)
+    }, { key: 'download:record-pdf', exclusive: false })
+  }
+
   function downloadJson() {
     const blob = new Blob([JSON.stringify(record, null, 2)], { type: 'application/json' })
     saveBlob(blob, `${baseName}.json`)
@@ -908,7 +926,10 @@ function DecisionRecordCard({ caseData, isPending, run }) {
         </div>
       </div>
       <div className="record-actions">
-        <button className="button primary" onClick={downloadDocx} disabled={isPending('download:record')}>
+        <button className="button primary" onClick={downloadPdf} disabled={isPending('download:record-pdf')}>
+          <Download size={16} /> {kind === 'agreement' ? 'Baixar o termo de acordo (PDF)' : 'Baixar o termo de encerramento (PDF)'}
+        </button>
+        <button className="button secondary" onClick={downloadDocx} disabled={isPending('download:record')}>
           <Download size={16} /> Baixar o auto (Word)
         </button>
         <button className="button secondary" onClick={downloadJson}>
@@ -932,11 +953,45 @@ function DecisionRecordCard({ caseData, isPending, run }) {
   )
 }
 
+function InviteShare({ url, email, title, rental }) {
+  const [copied, setCopied] = useState('')
+  const whatsapp = `https://wa.me/?text=${encodeURIComponent(invitationMessage({ url, email, title, rental }))}`
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied('Link copiado.')
+    } catch {
+      setCopied('Não deu para copiar automaticamente: selecione o link acima e copie.')
+    }
+  }
+
+  return (
+    <div className="invite-share">
+      <label className="invite-link">
+        <span>Link do convite</span>
+        <input value={url} readOnly onFocus={(event) => event.target.select()} />
+      </label>
+      <div className="invite-share-actions">
+        <button type="button" className="button secondary" onClick={copy}>
+          <Copy size={16} /> Copiar link de convite
+        </button>
+        <a className="button whatsapp" href={whatsapp} target="_blank" rel="noopener noreferrer">
+          <Send size={16} /> Enviar pelo WhatsApp
+        </a>
+      </div>
+      <small className="invite-share-note" role="status">
+        {copied || `O link só funciona para quem entrar com o e-mail ${email}. Ele expira; se perder, use Reenviar para gerar outro.`}
+      </small>
+    </div>
+  )
+}
+
 function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders, user, quick = false, rental = false }) {
   // Locação e acordo rápido não usam a agenda processual genérica: os prazos
   // do acerto aparecem na jornada.
   const showAgenda = !quick && !rental
-  const [inviteLink, setInviteLink] = useState('')
+  const [inviteLink, setInviteLink] = useState(null)
   const [inviteNotice, setInviteNotice] = useState('')
   const deadlines = caseData.deadlines || []
   const participants = caseData.participants || []
@@ -955,9 +1010,7 @@ function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders,
         headers: { 'Content-Type': 'application/json', ...actorHeaders(caseData.id, 'manager') },
         body: JSON.stringify({ email: form.get('email'), role: form.get('role') })
       })
-      setInviteLink(data.acceptance_token
-        ? `${window.location.origin}/ui/?invite=${data.acceptance_token}`
-        : '')
+      setInviteLink(invitationUrl(data) ? { url: invitationUrl(data), email: data.email } : null)
       setInviteNotice(invitationDeliveryMessage(data))
       event.currentTarget?.reset?.()
       return data
@@ -970,9 +1023,7 @@ function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders,
         method: 'POST',
         headers: actorHeaders(caseData.id, 'manager')
       })
-      setInviteLink(data.acceptance_token
-        ? `${window.location.origin}/ui/?invite=${data.acceptance_token}`
-        : '')
+      setInviteLink(invitationUrl(data) ? { url: invitationUrl(data), email: data.email } : null)
       setInviteNotice(invitationDeliveryMessage(data))
       return data
     })
@@ -1067,10 +1118,12 @@ function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders,
           </form>}
           {inviteNotice && <small className="invite-notice">{inviteNotice}</small>}
           {inviteLink && (
-            <label className="invite-link">
-              <span>Link protegido para envio</span>
-              <input value={inviteLink} readOnly onFocus={(event) => event.target.select()} />
-            </label>
+            <InviteShare
+              url={inviteLink.url}
+              email={inviteLink.email}
+              title={caseData.title}
+              rental={rental || caseData.pathway?.matter_framework_id === RENTAL_EXIT}
+            />
           )}
           {!canConduct && <small>Somente as partes podem criar novos convites.</small>}
         </div>
@@ -1373,12 +1426,12 @@ function NextAction({
           <div className="upload-options">
             <label className="upload-option">
               <span className="upload-option-icon"><Upload size={21} /></span>
-              <strong>Enviar um PDF</strong>
+              <strong>Enviar PDF ou foto</strong>
               <small>{isRental
-                ? 'Contrato, vistorias, extratos ou boletos. Para ligar o arquivo a um item, envie pelo checklist do acerto.'
-                : 'Contrato, proposta, nota fiscal ou outro documento.'}</small>
+                ? 'Contrato, vistorias, extratos, boletos ou fotos (JPG/PNG). Para ligar o arquivo a um item e dar legenda à foto, envie pelo checklist do acerto.'
+                : 'Contrato, proposta, nota fiscal ou outro documento. PDF escaneado passa por leitura automática (OCR).'}</small>
               <span className="button secondary">Escolher arquivo</span>
-              <input type="file" accept="application/pdf" onChange={uploadPdf} disabled={busy || !roles[documentParty]} />
+              <input type="file" accept={UPLOAD_ACCEPT} onChange={uploadPdf} disabled={busy || !roles[documentParty]} />
             </label>
 
             <div className="upload-divider"><span>ou</span></div>
@@ -1742,19 +1795,38 @@ function ConciliationActions({
 
   return (
     <div className="conciliation-actions">
-      <div className="round-guidance">
-        <span>Rodada {latest.round_number || rounds.length}</span>
-        <strong>
-          {latest.continue_recommended
-            ? `A IA recomenda continuar a negociação`
-            : 'A IA não recomenda repetir a mesma tentativa'}
-        </strong>
-        <p>
-          {latest.continue_recommended
-            ? `${latest.recommended_additional_rounds || 1} rodada(s) adicional(is) parecem úteis. Foco sugerido: ${latest.next_round_focus || 'aproximar as posições ainda negociáveis'}.`
-            : `${latest.stop_reason || 'As posições parecem esgotadas.'} Fatos ou posições novas ainda podem justificar outra rodada.`}
-        </p>
-      </div>
+      {latest.kind === 'rental_revision' ? (
+        <div className="round-guidance">
+          <span>Rodada {latest.round_number || rounds.length}</span>
+          <strong>Proposta revisada depois das contestações</strong>
+          <p>Os lançamentos contestados saíram do saldo; os demais valores são os da memória travada. Aceite ou recuse abaixo.</p>
+        </div>
+      ) : (
+        <div className="round-guidance">
+          <span>Rodada {latest.round_number || rounds.length}</span>
+          <strong>
+            {latest.continue_recommended
+              ? `A IA recomenda continuar a negociação`
+              : 'A IA não recomenda repetir a mesma tentativa'}
+          </strong>
+          <p>
+            {latest.continue_recommended
+              ? `${latest.recommended_additional_rounds || 1} rodada(s) adicional(is) parecem úteis. Foco sugerido: ${latest.next_round_focus || 'aproximar as posições ainda negociáveis'}.`
+              : `${latest.stop_reason || 'As posições parecem esgotadas.'} Fatos ou posições novas ainda podem justificar outra rodada.`}
+          </p>
+        </div>
+      )}
+
+      {rental && !agreement.complete && (
+        <RentalRevision
+          caseData={caseData}
+          roles={roles}
+          request={request}
+          run={run}
+          actorHeaders={actorHeaders}
+          busy={busy}
+        />
+      )}
 
       {['claimant', 'respondent'].map((party) => roles[party] && (
         <PartyPosition
@@ -1954,6 +2026,15 @@ function DocumentEvidenceItem({
                   {' · '}{document.chunks_count} trechos analisáveis
                 </small>
                 {document.purpose && <p>{document.purpose}</p>}
+                {document.caption && <p className="evidence-caption">Legenda: “{document.caption}”</p>}
+                {textSourceNote(document) && (
+                  <p className={`text-source ${textSourceNote(document).tone}`}>
+                    {textSourceNote(document).tone === 'warning' && <AlertTriangle size={13} aria-hidden="true" />}
+                    {' '}{textSourceNote(document).tone === 'warning'
+                      ? `${textSourceNote(document).label[0].toUpperCase()}${textSourceNote(document).label.slice(1)}. A Valinor não interpreta imagens: o que não estiver escrito na legenda ou no texto não entra na análise.`
+                      : 'Texto lido por OCR: confira o teor, a leitura automática pode errar.'}
+                  </p>
+                )}
               </div>
             </div>
 

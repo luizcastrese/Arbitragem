@@ -572,14 +572,17 @@ export default function App() {
     form.append('submitted_by', documentParty)
     form.append('material_type', materialType)
     form.append('purpose', documentPurpose)
-    await run('Lendo e registrando o PDF...', () => request(
-      `/cases/${caseData.id}/documents/pdf`,
+    const data = await run('Lendo e registrando o arquivo...', () => request(
+      `/cases/${caseData.id}/documents/file`,
       {
         method: 'POST',
         headers: actorHeaders(caseData.id, documentParty),
         body: form
       }
     ))
+    // Sem texto legível o arquivo entra, mas a Valinor não sabe o que ele
+    // mostra: o aviso precisa aparecer, não sumir num "Pronto".
+    if (data?.warning) setStatus(`${data.document?.id || 'Arquivo'} registrado. ${data.warning}`)
     event.target.value = ''
   }
 

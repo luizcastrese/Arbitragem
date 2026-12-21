@@ -177,7 +177,7 @@ Limites respeitados pelo código (`app/domain/pathway.py`):
 - etapas idempotentes e documentos imutáveis após o lock;
 - modo seguro sem chave de modelo, sempre inconclusivo e encerrado de forma autônoma;
 - relatório final Word com o histórico completo, decisão, auditoria e hashes;
-- convites por e-mail transacional (SMTP) com fallback para log quando não configurado; convite pendente pode ser reenviado, o que revoga o token anterior;
+- convites por e-mail transacional (SMTP) com fallback para log quando não configurado; quem convida também recebe o link para copiar ou mandar pelo WhatsApp (o link só serve à conta com o e-mail convidado e não confirma o e-mail); convite pendente pode ser reenviado, o que revoga o token anterior;
 - **avisos por e-mail dos atos e prazos** (`app/notifications/`): cada ato da trilha de auditoria que exige ação da outra parte vira um aviso (convite aceito, material para responder, rodada de conciliação, decisão com prazo de recurso, acatamento, árbitro, saída para a Justiça, prazos). O aviso nasce na mesma transação do ato, entra numa fila (`email_outbox`) e um despachante em segundo plano o envia com nova tentativa e espera crescente. Lembretes por inércia cobram o fim do prazo de recurso, o fim do prazo de reflexão, prazos vencendo ou vencidos, material sem resposta e convite perto de expirar. O e-mail nunca leva o teor do caso: diz o que houve, o que fazer, até quando, e aponta para `/ui/?case=<id>`;
 - **painel de operação** (`/ui/admin`, só `ADMIN_EMAILS`): visão geral do que pede atenção (etapas presas ou falhas, e-mails que não saíram, casos sem decisão de mérito, parados, leads novos), casos com linha do tempo e chamadas de modelo, fila de e-mails com reenvio, leads do piloto com situação e anotações, usuários (reenviar confirmação, desbloquear, suspender) e o registro de tudo o que a operação consultou ou alterou. Mostra metadados, nunca o teor dos casos; liberar uma etapa presa ou retomar a condução exige motivo e entra na trilha de auditoria do caso, visível às partes;
 - a contraparte lê o teor do material no painel (e o original, quando houver) antes de confirmar ciência e responder;
@@ -495,6 +495,7 @@ Para a matéria `consumer_banking_v1`, nenhum número da proposta nasce da IA:
 | `POST /cases` | Criar caso, com via (`entry_point`, `lawsuit_number`, `court`), matéria e parte consumidora |
 | `GET /cases/{id}/rental/dispute` | Locação: posição de cada lançamento, totais por posição, impacto marginal e checklist documental |
 | `POST /cases/{id}/rental/statements` | Locação: manifestação por lançamento (fato, interpretação ou valor) ou marcação do checklist |
+| `POST /cases/{id}/rental/revised-proposal` | Locação: nova rodada com a proposta revisada, sem os lançamentos contestados; a memória travada não é recalculada |
 | `POST /auth/register` | Criar conta e sessão |
 | `POST /auth/login` | Entrar e criar sessão expiráveis |
 | `POST /auth/logout` | Encerrar a sessão atual |
@@ -511,9 +512,9 @@ Para a matéria `consumer_banking_v1`, nenhum número da proposta nasce da IA:
 | `GET /account/erasure/preview` | Diz se a eliminação seria aceita e o que preserva |
 | `POST /account/erasure` | Eliminação por anonimização da conta |
 | `GET /cases/{id}/invitations` | Listar convites do caso (partes) |
-| `POST /cases/{id}/invitations` | Convidar participante por e-mail e papel |
+| `POST /cases/{id}/invitations` | Convidar participante por e-mail e papel; devolve também o link de aceite (copiar ou WhatsApp) |
 | `POST /cases/{id}/invitations/{invitation_id}/resend` | Reemitir convite pendente (revoga o token anterior) |
-| `POST /invitations/accept` | Aceitar convite na conta correspondente |
+| `POST /invitations/accept` | Aceitar convite na conta com o e-mail convidado (não confirma o e-mail: a verificação segue o fluxo normal) |
 | `GET /cases/{id}/deadlines` | Listar a agenda processual |
 | `POST /cases/{id}/deadlines` | Criar prazo e notificações |
 | `POST /cases/{id}/deadlines/{deadline_id}/complete` | Marcar o prazo como cumprido |
@@ -531,7 +532,8 @@ Para a matéria `consumer_banking_v1`, nenhum número da proposta nasce da IA:
 | `POST /cases/{id}/consent` | Registrar aceite individual da parte, com o CPF/CNPJ dela e a escolha opcional pela arbitragem (`elects_arbitration`) |
 | `POST /cases/{id}/conciliation/{round}/agreement` | Aceitar ou recusar individualmente a proposta da rodada; o acordo exige os dois aceites |
 | `POST /cases/{id}/documents/text` | Adicionar texto |
-| `POST /cases/{id}/documents/pdf` | Adicionar PDF |
+| `POST /cases/{id}/documents/pdf` | Adicionar PDF (com OCR se escaneado) |
+| `POST /cases/{id}/documents/file` | Adicionar PDF, JPG ou PNG com legenda curta opcional; PDF escaneado e foto passam por OCR (Tesseract); sem texto legível, o arquivo entra com aviso |
 | `POST /cases/{id}/documents/{document_id}/acknowledge` | Confirmar ciência da contraparte |
 | `POST /cases/{id}/documents/{document_id}/respond` | Responder, contestar ou renunciar |
 | `POST /cases/{id}/documents/{document_id}/admit` | Admitir material após contraditório |
@@ -554,6 +556,7 @@ Para a matéria `consumer_banking_v1`, nenhum número da proposta nasce da IA:
 | `POST /cases/{id}/decision-record` | Emitir (ou devolver) o auto da decisão vigente |
 | `GET /cases/{id}/decision-record` | Ler o auto da decisão assinado (JSON) |
 | `GET /cases/{id}/decision-record.docx` | Baixar o auto da decisão em Word |
+| `GET /cases/{id}/decision-record.pdf` | Baixar o termo de acordo ou de encerramento em PDF (A5, legível no celular) |
 | `POST /decision-records/verify` | Verificar hash e assinatura de um auto |
 | `POST /cases/{id}/attestation` | Emitir a Decision Attestation assinada |
 | `GET /cases/{id}/attestation` | Ler a attestation emitida |

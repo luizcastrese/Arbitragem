@@ -142,6 +142,12 @@ class Document(Base):
     content_key = Column(String, nullable=False)
     original_key = Column(String, nullable=True)
     original_media_type = Column(String, nullable=True)
+    # De onde veio o texto lido: "texto" (PDF com texto), "ocr", "legenda"
+    # (foto descrita só pela legenda) ou "sem_texto". Nulo em texto colado e
+    # em documentos anteriores a esta coluna.
+    text_source = Column(String, nullable=True)
+    # Legenda curta que quem enviou escreveu para a foto ou o PDF.
+    caption = Column(Text, nullable=True)
     byte_size = Column(Integer, nullable=False, default=0)
     sha256 = Column(String, nullable=False)
     submitted_by = Column(String, nullable=False, default="claimant")

@@ -38,14 +38,35 @@ export function formatApiDetail(detail, fallback = 'Erro inesperado') {
 
 export function invitationDeliveryMessage(data) {
   const delivery = data?.email_delivery || {}
-  if (delivery.delivered) return `Convite enviado para ${data.email}.`
+  const share = data?.acceptance_path ? ' Copie o link abaixo ou envie pelo WhatsApp.' : ''
+  if (delivery.delivered) return `Convite enviado por e-mail para ${data.email}.${share}`
   if (delivery.error) {
-    return `O e-mail não saiu (${delivery.error}). Use Reenviar quando o SMTP estiver ok.`
+    return `O e-mail para ${data.email} não saiu (${delivery.error}).${share || ' Use Reenviar quando o e-mail estiver funcionando.'}`
   }
-  if (data?.acceptance_token) {
-    return 'SMTP não configurado: copie o link abaixo para o convidado.'
-  }
-  return `Convite registrado para ${data.email}. Em produção o link só chega por e-mail.`
+  if (share) return `Convite criado para ${data.email}.${share}`
+  return `Convite registrado para ${data.email}. O link chega por e-mail.`
+}
+
+// Link de aceite do convite, no mesmo endereço em que a pessoa usa o app.
+export function invitationUrl(data) {
+  if (data?.acceptance_path) return `${window.location.origin}${data.acceptance_path}`
+  if (data?.acceptance_token) return `${window.location.origin}/ui/?invite=${data.acceptance_token}`
+  return ''
+}
+
+// Mensagem curta para o WhatsApp: o que é o acerto, que nada vale sem o
+// aceite de quem recebe e com qual e-mail entrar.
+export function invitationMessage({ url, email, title, rental }) {
+  const what = rental
+    ? `Abri na Valinor o acerto de saída do imóvel${title ? ` (${title})` : ''}: conferimos juntos caução, aluguéis, contas e reparos e chegamos ao valor final.`
+    : `Abri na Valinor um procedimento para resolvermos${title ? ` "${title}"` : ' a nossa pendência'} sem processo judicial.`
+  return [
+    'Olá!',
+    what,
+    'Você vê os documentos e os cálculos, pode contestar cada item, e nada vale sem o seu aceite.',
+    `Para participar, entre com o e-mail ${email} e abra o link:`,
+    url
+  ].join(' ')
 }
 
 export const steps = [

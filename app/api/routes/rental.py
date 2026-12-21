@@ -8,12 +8,16 @@ aceite da proposta.
 
 from __future__ import annotations
 
+import json
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
+from app.api import context as ctx
 from app.api.background import _issue_decision_record_safely
+from app.api.steward import _conduct_steward
 from app.api.common import _assert_procedure_open, _case_or_404, _require_actor, _require_case_view
 from app.core.hashing import sha256_text
 from app.db.repository import add_rental_statement, append_audit, case_to_dict, get_case, get_document
@@ -25,10 +29,12 @@ from app.domain.rental_dispute import (
     dispute_view,
     is_rental,
     memory_of,
+    revised_proposal,
     validate_checklist_statement,
     validate_line_statement,
 )
-from app.schemas import RentalStatementRequest
+from app.domain.jobs import RUNNING
+from app.schemas import RentalStatementRequest, RevisedProposalRequest
 
 router = APIRouter()
 
@@ -148,6 +154,66 @@ def record_statement(
         db.expire_all()
     data = _case_data(get_case(db, case.id))
     return dispute_view(data, data["rental_statements"])
+
+
+@router.post("/cases/{case_id}/rental/revised-proposal", status_code=201)
+def issue_revised_proposal(
+    case_id: str,
+    payload: Optional[RevisedProposalRequest] = None,
+    x_actor_token: str = Header(default=""),
+    db: Session = Depends(get_db),
+):
+    """Nova rodada com a proposta revisada depois das contestações.
+
+    Contestar não recalcula a memória travada. A pedido de uma das partes, a
+    proposta revisada tira do saldo os lançamentos contestados e mantém os
+    demais valores da memória. O acordo continua exigindo o aceite das duas
+    partes sobre essa proposta, pelo mesmo ato de sempre.
+    """
+    case = _case_or_404(db, case_id)
+    party, _ = _party(db, case, x_actor_token, (payload.party if payload else None))
+    _assert_procedure_open(case)
+    db.query(type(case)).filter(type(case).id == case.id).with_for_update().first()
+    db.expire_all()
+    case = get_case(db, case.id)
+    data = _case_data(case)
+    _require_rental(data)
+    _assert_open(data)
+    if not data.get("manifest_locked"):
+        raise HTTPException(status_code=409, detail="A proposta revisada só existe depois que o conjunto documental é travado.")
+    if data.get("organized") or data.get("decision"):
+        raise HTTPException(status_code=409, detail="A negociação já foi encerrada: as contestações seguem para a proposta fundamentada.")
+    if str(data.get("status") or "").startswith("processing"):
+        raise HTTPException(status_code=409, detail="Uma etapa está em andamento. Tente de novo em instantes.")
+    running = ctx.stage_runner.get(case.id, "conciliation")
+    if running is not None and running.state == RUNNING:
+        raise HTTPException(status_code=409, detail="Já existe uma rodada de negociação em processamento.")
+    rounds = list(data.get("conciliation_rounds") or [])
+    try:
+        new_round = revised_proposal(data, data["rental_statements"], party, len(rounds) + 1,
+                                     datetime.now(timezone.utc).isoformat())
+    except LookupError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    rounds.append(new_round)
+    case.conciliation_json = json.dumps(rounds, ensure_ascii=False)
+    case.status = "conciliation"
+    revision = new_round["rental_revision"]
+    append_audit(db, case, "rental_revised_proposal_issued", {
+        "round_number": new_round["round_number"],
+        "party": party,
+        "memory_sha256": revision["memory_sha256"],
+        "base_net": revision["base_net"],
+        "revised_net": revision["revised_net"],
+        "excluded_lines": [item["id"] for item in revision["excluded_lines"]],
+        "statements_sha256": revision["statements_sha256"],
+    })
+    db.commit()
+    # O gestor passa a esperar a posição das duas partes sobre a nova rodada.
+    _conduct_steward(db, get_case(db, case.id), run_model_stages=False)
+    db.expire_all()
+    return new_round
 
 
 __all__ = ["router", "CHECKLIST", "LINE"]

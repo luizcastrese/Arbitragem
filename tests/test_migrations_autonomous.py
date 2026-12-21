@@ -9,10 +9,10 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 
-def test_alembic_head_is_the_rental_statements_revision():
+def test_alembic_head_is_the_document_text_source_revision():
     cfg = Config(str(Path("alembic.ini")))
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_current_head() == "c6e2a9f4d8b3"
+    assert script.get_current_head() == "a8d3f6b2c4e1"
 
 
 def test_alembic_upgrade_empty_sqlite(tmp_path, monkeypatch):
@@ -43,6 +43,8 @@ def test_alembic_upgrade_empty_sqlite(tmp_path, monkeypatch):
         assert "rental_statements" in tables
         statement_columns = {item["name"] for item in inspect(engine).get_columns("rental_statements")}
         assert {"memory_sha256", "scenario_sha256", "stance", "scope", "reply_to"} <= statement_columns
+        document_columns = {item["name"] for item in inspect(engine).get_columns("documents")}
+        assert {"text_source", "caption"} <= document_columns
         user_columns = {item["name"] for item in inspect(engine).get_columns("users")}
         assert "stripe_account_id" in user_columns
         command.downgrade(cfg, "b7c4e91a5d20")

@@ -198,6 +198,10 @@ def _agreement(case_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             rental = (case_data.get("locked_manifest") or {}).get("rental_memory")
             if rental:
                 result["rental_memory"] = rental
+            if round_data.get("rental_revision"):
+                # Proposta revisada depois das contestações: o termo registra o
+                # que saiu do saldo. Só aparece quando houve revisão.
+                result["revision"] = round_data["rental_revision"]
             return result
     return None
 

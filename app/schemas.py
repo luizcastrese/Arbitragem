@@ -473,6 +473,13 @@ class AdminUserActiveRequest(BaseModel):
     reason: str = Field(min_length=5, max_length=500)
 
 
+class RevisedProposalRequest(BaseModel):
+    """Pedido de proposta revisada depois das contestações, por uma das partes."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    party: Optional[str] = Field(default=None, pattern=r"^(claimant|respondent)$")
+
+
 class RentalStatementRequest(BaseModel):
     """Manifestação sobre um lançamento da memória locatícia ou item do checklist."""
 

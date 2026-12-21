@@ -42,21 +42,77 @@ def open_case_between(client, claimant, respondent_email):
     return case["id"], invite.json()
 
 
-def test_invitation_token_stays_off_the_api_in_production(client, monkeypatch):
-    """Em produção o convite chega só por e-mail; a API não devolve o token."""
+def _production(monkeypatch, verification=False):
     monkeypatch.setattr(
         context,
         "settings",
-        replace(context.settings, app_env="production", auth_required=True),
+        replace(context.settings, app_env="production", auth_required=True,
+                email_verification_required=verification),
     )
     assert context.settings.allow_role_tokens is False
 
+
+def test_invitation_link_is_returned_to_the_inviter_in_production(client, monkeypatch):
+    """No piloto a contraparte é alcançada por WhatsApp ou link copiado.
+
+    Em produção o e-mail continua sendo enviado e o link volta para quem
+    convidou, pronto para ser copiado.
+    """
+    _production(monkeypatch)
     claimant = register_user(client, "Cliente Carlos", "cliente@example.com")
-    _, invitation = open_case_between(client, claimant, "empresa@example.com")
+    case_id, invitation = open_case_between(client, claimant, "empresa@example.com")
 
     assert invitation["email_delivery"] == {"delivered": False, "transport": "log"}
-    assert "acceptance_token" not in invitation
-    assert "acceptance_path" not in invitation
+    token = invitation["acceptance_token"]
+    assert token and invitation["acceptance_path"] == f"/ui/?invite={token}"
+    assert invitation["acceptance_url"] == f"{context.settings.public_base_url}/ui/?invite={token}"
+
+    resent = client.post(
+        f"/cases/{case_id}/invitations/{invitation['id']}/resend",
+        headers={"X-Actor-Token": claimant["session_token"]},
+    )
+    assert resent.status_code == 200
+    assert resent.json()["acceptance_token"] not in ("", token)
+
+
+def test_shared_invitation_link_does_not_verify_the_email_in_production(client, monkeypatch):
+    """Quem convidou tem o link; aceitá-lo não pode comprovar o e-mail alheio.
+
+    A conta convidada entra no caso, mas só pratica atos depois de confirmar
+    o endereço pelo fluxo normal de verificação.
+    """
+    _production(monkeypatch)
+    claimant = register_user(client, "Cliente Carlos", "cliente@example.com")
+    case_id, invitation = open_case_between(client, claimant, "empresa@example.com")
+    _production(monkeypatch, verification=True)
+
+    # Outra conta, mesmo com o link, não aceita o convite feito a outro e-mail.
+    intruder = register_user(client, "Outra Pessoa", "outra@example.com")
+    refused = client.post(
+        "/invitations/accept",
+        headers={"X-Session-Token": intruder["session_token"]},
+        json={"token": invitation["acceptance_token"]},
+    )
+    assert refused.status_code == 409
+
+    company = register_user(client, "Empresa Delta", "empresa@example.com")
+    accepted = client.post(
+        "/invitations/accept",
+        headers={"X-Session-Token": company["session_token"]},
+        json={"token": invitation["acceptance_token"]},
+    )
+    assert accepted.status_code == 200, accepted.text
+    me = client.get("/auth/me", headers={"X-Session-Token": company["session_token"]})
+    assert me.status_code == 200
+    assert me.json()["email_verified"] is False
+    # Entrou no caso, mas não pratica atos antes de confirmar o e-mail.
+    blocked = client.post(
+        f"/cases/{case_id}/consent",
+        headers={"X-Actor-Token": company["session_token"]},
+        json={"party": "respondent", "accepted": True},
+    )
+    assert blocked.status_code == 403
+    assert "Confirme seu e-mail" in blocked.json()["detail"]
 
 
 def test_invitation_can_be_reissued_when_the_link_is_lost(client):
