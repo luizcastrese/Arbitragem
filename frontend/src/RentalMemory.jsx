@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Calculator, FileText, Link2, MessageSquare, Scale } from 'lucide-react'
+import { Calculator, Clock3, FileText, Link2, MessageSquare, Scale } from 'lucide-react'
 
 // Tudo o que é número vem do backend (memória travada e visão consolidada).
 // Aqui só se apresenta: nenhuma regra financeira é refeita no navegador.
@@ -71,6 +71,15 @@ export function brl(value) {
   return (n < 0n ? '−' : '') + 'R$\u00a0' + (abs / 100n).toLocaleString('pt-BR') + ',' + String(abs % 100n).padStart(2, '0')
 }
 
+// 100 pontos-base = 1%.
+function percent(bps) {
+  return (Number(bps) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 4 }) + '%'
+}
+
+function sumCents(...values) {
+  return values.reduce((total, value) => total + BigInt(value || 0), 0n)
+}
+
 function when(iso) {
   if (!iso) return ''
   return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
@@ -88,7 +97,6 @@ function Quote({ source, onOpen }) {
         <FileText size={13} aria-hidden="true" /> {source.name || 'Documento'} · {source.document_id}
       </button>
       <span> · trecho {source.id}</span>
-      <small>SHA-256 {source.document_sha256}</small>
     </footer>
   </blockquote>
 }
@@ -98,7 +106,7 @@ function Parameters({ line }) {
   const map = line.version === 'locacao-1' ? { ...labels, ...legacy } : labels
   const rows = Object.entries(map).filter(([key]) => data[key] != null).map(([key, label]) => [label,
     ['amount', 'rent', 'income'].includes(key) ? brl(data[key])
-      : key.endsWith('_bps') ? data[key] + ' pontos-base'
+      : key.endsWith('_bps') ? percent(data[key]) + ' (' + data[key] + ' pontos-base)'
         + (key === 'interest_bps' && data.interest_period ? ' ao ' + data.interest_period : '')
         : String(data[key])])
   Object.entries(line.details || {}).forEach(([key, value]) => rows.push([key, key === 'limite' ? brl(value) : String(value)]))
@@ -201,7 +209,6 @@ function LineDetail({ line, consolidated, scenario, view, actingAs, documents, o
         <span className="trace-kind">Resultado determinístico</span>
         <strong className="trace-value">{line.display || 'Indeterminado'}</strong>
         <code>{line.formula || 'Fórmula não aplicada: faltam dados.'}</code>
-        <small>Arredondamento {line.rounding} · método {line.version} · {line.unit}</small>
         {consolidated?.impact_if_removed != null && <small>
           Se este lançamento for afastado, o saldo do locatário muda em {brl(consolidated.impact_if_removed)}
           {!scenario.net_is_final && ' (o saldo ainda não está fechado)'}.
@@ -219,16 +226,23 @@ function LineDetail({ line, consolidated, scenario, view, actingAs, documents, o
         <span className="trace-kind">Norma de referência</span>
         <p>{NORMS[rule] || 'Regra geral de encargos'}</p>
       </section>
-      <section className="trace-block tone-inference">
-        <span className="trace-kind">Parâmetros lidos pela IA, conferidos contra os trechos</span>
-        <Parameters line={line} />
-      </section>
       <section className="trace-block tone-proven">
         <span className="trace-kind">Evidências citadas</span>
         {line.sources.length ? line.sources.map((s, i) => <Quote key={i} source={s} onOpen={openDocument} />)
           : <p>Nenhum trecho admitido sustenta este lançamento.</p>}
       </section>
     </div>
+    <details className="trace-tech">
+      <summary>Detalhes técnicos do cálculo</summary>
+      <section className="trace-block tone-inference">
+        <span className="trace-kind">Parâmetros lidos pela IA, conferidos contra os trechos</span>
+        <Parameters line={line} />
+      </section>
+      <p>Arredondamento {line.rounding} · método {line.version} · {line.unit}</p>
+      {!!line.sources.length && <ul>
+        {line.sources.map((s, i) => <li key={i}>{s.document_id} · trecho {s.id} · SHA-256 <code>{s.document_sha256}</code></li>)}
+      </ul>}
+    </details>
     <section className="trace-statements">
       <h5><MessageSquare size={15} aria-hidden="true" /> Manifestações</h5>
       <Statements items={statements} parties={parties} roleOf={roleOf} />
@@ -283,8 +297,7 @@ function DocumentsIndex({ scenario, onSelectLine, focus }) {
   if (!list.length) return <p className="trace-empty">Nenhum documento sustenta lançamentos neste cenário.</p>
   return <div className="doc-index">
     {list.map(doc => <article key={doc.id} id={`doc-${doc.id}`} className={focus === doc.id ? 'focused' : ''}>
-      <header><FileText size={16} aria-hidden="true" /> <strong>{doc.name || 'Documento'}</strong> · {doc.id}
-        <small>SHA-256 {doc.sha}</small></header>
+      <header><FileText size={16} aria-hidden="true" /> <strong>{doc.name || 'Documento'}</strong> · {doc.id}</header>
       <ul>{doc.uses.map((use, i) => <li key={i}>
         <button type="button" className="link-button" onClick={() => onSelectLine(use.line.id)}>
           <Link2 size={13} aria-hidden="true" /> {use.line.inputs?.description || use.line.label} · {use.line.display || 'Indeterminado'}
@@ -292,6 +305,84 @@ function DocumentsIndex({ scenario, onSelectLine, focus }) {
         <q>{use.quote}</q>
       </li>)}</ul>
     </article>)}
+  </div>
+}
+
+// O que ainda falta para a conta existir, em linguagem simples.
+function memoryMissing(caseData, view) {
+  const consent = caseData.consent || {}
+  const names = { claimant: caseData.claimant, respondent: caseData.respondent }
+  const missing = []
+  const notJoined = ['claimant', 'respondent'].filter(p => !consent[p]?.accepted)
+  if (notJoined.length) missing.push(`Adesão de ${notJoined.map(p => names[p]).join(' e ')} ao procedimento.`)
+  const faltantes = (view?.checklist || []).filter(i => i.status === 'faltante')
+  if (faltantes.length) {
+    const first = faltantes.slice(0, 3).map(i => i.label).join(', ')
+    const rest = faltantes.length > 3 ? ` e mais ${faltantes.length - 3}` : ''
+    missing.push(`${faltantes.length} item(ns) do checklist sem documento ou sem marcação de “não se aplica”: ${first}${rest}.`)
+  }
+  else if (!(caseData.documents || []).length) missing.push('Os documentos do acerto: contrato, entrega das chaves, vistorias e comprovantes.')
+  const pendingDocs = (caseData.documents || []).filter(d => !d.contradictory_complete)
+  if (pendingDocs.length) missing.push(`Ciência e resposta da outra parte a ${pendingDocs.length} documento(s).`)
+  const notReady = ['claimant', 'respondent'].filter(p => !caseData.submission?.[p]?.ready)
+  if (notReady.length) missing.push(`${notReady.map(p => names[p]).join(' e ')} ${notReady.length > 1 ? 'precisam' : 'precisa'} declarar a apresentação encerrada.`)
+  return missing
+}
+
+function MemoryEmpty({ caseData, view }) {
+  const ended = caseData.status === 'withdrawn' || caseData.procedure_conclusion === 'withdrawn' || Boolean(caseData.decision_record)
+  if (ended) {
+    return <section className="calc-card-ui rental-statement rental-empty" aria-labelledby="rental-statement-title">
+      <div className="calc-ui-heading">
+        <span className="action-icon"><Clock3 size={22} /></span>
+        <div>
+          <span className="section-label">Conta do acerto</span>
+          <h3 id="rental-statement-title">O acerto foi encerrado antes do cálculo</h3>
+          <p>Não há conta da Valinor neste caso. O documento final reúne os documentos e o histórico até o encerramento.</p>
+        </div>
+      </div>
+    </section>
+  }
+  const missing = caseData.manifest_locked ? [] : memoryMissing(caseData, view)
+  return <section className="calc-card-ui rental-statement rental-empty" aria-labelledby="rental-statement-title">
+    <div className="calc-ui-heading">
+      <span className="action-icon"><Clock3 size={22} /></span>
+      <div>
+        <span className="section-label">Conta do acerto</span>
+        <h3 id="rental-statement-title">A conta ainda não está pronta</h3>
+        <p>{caseData.manifest_locked
+          ? 'Os documentos já foram travados. A Valinor está lendo os documentos e montando cada lançamento; a conta aparece aqui assim que ficar pronta.'
+          : 'A Valinor só calcula quando o conjunto de documentos estiver completo e travado. Assim, a conta usa só o que as duas partes viram e puderam responder.'}</p>
+      </div>
+    </div>
+    {!!missing.length && <div className="pending-list">
+      <h4>O que falta</h4>
+      <ul>{missing.map(item => <li key={item}>{item}</li>)}</ul>
+    </div>}
+  </section>
+}
+
+// Uma frase para quem só quer saber o resultado: quem paga ou devolve, quanto,
+// e quanto disso ainda está em disputa.
+function PlainSummary({ scenario, consolidated, parties }) {
+  const tenant = scenario.tenant
+  const landlord = tenant === 'claimant' ? 'respondent' : tenant === 'respondent' ? 'claimant' : null
+  const t = consolidated?.totals
+  const contested = t ? sumCents(t.contestado?.['crédito'], t.contestado?.['débito']) : null
+  let headline
+  if (scenario.net == null) headline = 'O saldo ainda não pode ser fechado'
+  else if (scenario.net === 0) headline = 'Ninguém paga nada a ninguém'
+  else if (scenario.creditor === 'locatário' && landlord) headline = `${parties[landlord]} devolve ${brl(Math.abs(scenario.net))} a ${parties[tenant]}`
+  else if (scenario.creditor === 'locador' && tenant) headline = `${parties[tenant]} paga ${brl(Math.abs(scenario.net))} a ${parties[landlord]}`
+  else headline = `Saldo de ${brl(Math.abs(scenario.net))}`
+  return <div className={`balance-band plain-summary ${scenario.net == null ? 'open' : ''}`} role="status">
+    <Scale size={20} aria-hidden="true" />
+    <div>
+      <strong>{headline}{contested != null && contested > 0n && <> · {brl(contested)} contestados</>}</strong>
+      <span>{scenario.net == null
+        ? `${scenario.pending.length} pendência(s) impedem o fechamento. Nada foi tratado como zero.`
+        : 'Pela conta deste cenário. É uma proposta: só vale com o aceite expresso das duas partes.'}</span>
+    </div>
   </div>
 }
 
@@ -317,7 +408,8 @@ export default function RentalMemory({ caseData, roles = {}, view, onSubmit, bus
     memory.scenarios.forEach(s => s.lines.forEach(l => { (results[l.id] ||= new Set()).add(String(l.result)) }))
     return new Set(Object.keys(results).filter(id => results[id].size > 1 || memory.scenarios.some(s => !s.lines.find(l => l.id === id))))
   }, [memory])
-  if (!memory || !scenario) return null
+  if (!caseData) return null
+  if (!memory || !scenario) return <MemoryEmpty caseData={caseData} view={view} />
 
   const parties = { claimant: caseData.claimant, respondent: caseData.respondent }
   const roleOf = consolidated?.roles || {}
@@ -350,30 +442,19 @@ export default function RentalMemory({ caseData, roles = {}, view, onSubmit, bus
     </li>
   }
 
-  const creditor = scenario.creditor === 'locatário' ? scenario.tenant : scenario.creditor === 'locador' ? (scenario.tenant === 'claimant' ? 'respondent' : 'claimant') : null
-  const debtor = creditor ? (creditor === 'claimant' ? 'respondent' : 'claimant') : null
-
   return <section className="calc-card-ui rental-statement" aria-labelledby="rental-statement-title">
+    <PlainSummary scenario={scenario} consolidated={consolidated} parties={parties} />
+
     <div className="calc-ui-heading">
       <span className="action-icon"><Calculator size={22} /></span>
       <div>
         <span className="section-label">Demonstrativo do acerto</span>
-        <h3 id="rental-statement-title">Você sabe de onde vem cada conclusão</h3>
-        <p>Abra um lançamento para ver documento, trecho, fórmula, parâmetros e o que cada parte disse sobre ele. Abra um documento para ver tudo o que dele depende.</p>
+        <h3 id="rental-statement-title">De onde vem cada valor</h3>
+        <p>Toque em um lançamento para ver o documento, o trecho, a fórmula e o que cada parte disse sobre ele.</p>
       </div>
     </div>
 
     <Scenarios memory={memory} index={index} setIndex={i => { setIndex(i); setSelected(null) }} view={view} />
-
-    <div className={`balance-band ${scenario.net == null ? 'open' : ''}`}>
-      <Scale size={20} aria-hidden="true" />
-      {scenario.net == null
-        ? <div><strong>Saldo ainda não determinável</strong><span>{scenario.pending.length} pendência(s) impedem o fechamento. Nada aqui foi tratado como zero.</span></div>
-        : scenario.net === 0
-          ? <div><strong>Saldo zerado</strong><span>Ninguém paga nada a ninguém neste cenário.</span></div>
-          : <div><strong>{parties[debtor]} pagaria {brl(Math.abs(scenario.net))} a {parties[creditor]}</strong>
-            <span>Proposta voluntária deste cenário. Só vale com o aceite expresso das duas partes.</span></div>}
-    </div>
     <p className="memory-premise"><strong>Premissa do cenário:</strong> {scenario.premise}
       {scenario.tenant && <> · Locatário: {parties[scenario.tenant]} · Locador: {parties[scenario.tenant === 'claimant' ? 'respondent' : 'claimant']}</>}</p>
 
@@ -415,6 +496,14 @@ export default function RentalMemory({ caseData, roles = {}, view, onSubmit, bus
       <ul>{LEGEND.map(([tone, name, hint]) => <li key={tone}><Tag tone={tone}>{name}</Tag> {hint}</li>)}</ul>
       <p>Rastreabilidade não garante correção: ela permite conferir. Se um trecho não sustenta o que se afirma, conteste o lançamento.</p>
     </details>
-    <small className="memory-foot">Memória {view?.memory_version || scenario.version} · cenário {scenario.sha256}{view?.memory_sha256 && <> · memória {view.memory_sha256}</>}</small>
+    <details className="trace-tech memory-foot">
+      <summary>Detalhes técnicos (versão do método e hashes)</summary>
+      <p>Método {view?.memory_version || scenario.version}</p>
+      <p>Cenário · SHA-256 <code>{scenario.sha256}</code></p>
+      {view?.memory_sha256 && <p>Memória · SHA-256 <code>{view.memory_sha256}</code></p>}
+      <ul>{[...new Map(scenario.lines.flatMap(l => l.sources).map(s => [s.document_id, s])).values()]
+        .map(s => <li key={s.document_id}>{s.name || 'Documento'} · {s.document_id} · SHA-256 <code>{s.document_sha256}</code></li>)}</ul>
+      <p>Os hashes permitem conferir que nenhum documento nem a conta mudaram depois da trava.</p>
+    </details>
   </section>
 }

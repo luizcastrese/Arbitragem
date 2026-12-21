@@ -947,8 +947,8 @@ pre { max-height: 430px; overflow: auto; margin: 0; padding: 15px; color: #dce8d
   .topbar-inner { min-height: 64px; padding-inline: 16px; }
   .brand small, .system-status { display: none; }
   .page { padding: 28px 14px 60px; }
-  .workspace { grid-template-columns: 1fr; }
-  .case-sidebar { position: static; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .case-sidebar { position: static; min-width: 0; }
   .case-list { display: flex; overflow-x: auto; padding-bottom: 4px; }
   .case-item { flex: 0 0 225px; }
   .sidebar-help { display: none; }
@@ -1313,7 +1313,7 @@ a.button { text-decoration: none; }
 
 .checklist-card > header { display: flex; gap: 14px; align-items: flex-start; }
 .checklist-card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
-.checklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.checklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .checklist > li { display: grid; gap: 8px; align-content: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--cream); }
 .checklist-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
 .checklist-head strong { font-size: 14px; }
@@ -1426,3 +1426,35 @@ a.button { text-decoration: none; }
 .trace-legend ul { display: grid; gap: 6px; margin: 10px 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
 .trace-legend p { font-size: 13px; }
 .ledger-variable { color: var(--gold); }
+
+/* Locação: envio direto no item do checklist, aviso de falha da visão e
+   detalhes técnicos recolhidos. */
+.checklist-upload { position: relative; display: inline-flex; align-items: center; gap: 6px; justify-self: start; max-width: 100%; padding: 8px 12px; border: 1px dashed var(--green-800); border-radius: 10px; background: white; color: var(--green-700); font-size: 13px; font-weight: 700; cursor: pointer; }
+.checklist-upload span { overflow-wrap: anywhere; }
+.checklist-upload:hover, .checklist-upload:focus-within { background: #fdfbf5; outline: 2px solid var(--green-700); outline-offset: 1px; }
+.checklist-upload.disabled { opacity: .55; cursor: not-allowed; }
+.checklist-upload input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
+.rental-view-error { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-start; padding: 14px 16px; border: 1px solid #eeddb7; border-radius: 14px; background: var(--warning-bg); color: #73500d; font-size: 14px; line-height: 1.5; }
+.rental-view-error > svg { flex: none; margin-top: 2px; }
+.rental-view-error > div { display: grid; gap: 2px; flex: 1 1 220px; }
+.rental-view-error .button { flex: none; }
+.trace-tech { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: white; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.trace-tech summary { cursor: pointer; color: var(--green-700); font-size: 13px; font-weight: 700; }
+.trace-tech[open] { display: grid; gap: 8px; }
+.trace-tech p { margin: 0; }
+.trace-tech ul { margin: 0; padding-left: 18px; }
+.trace-tech code { font-size: 11px; word-break: break-all; }
+.plain-summary strong { font-size: 22px; }
+.rental-empty .pending-list { background: var(--cream); }
+.other-matters { display: flex; justify-content: flex-start; margin-top: 4px; font-size: 13px; }
+.other-matters .mini-field { flex: 1 1 260px; max-width: 420px; }
+@media (max-width: 640px) {
+  .journey-card, .checklist-card { padding: 18px 16px; border-radius: 18px; }
+  .journey-card h3, .checklist-card h3 { font-size: 21px; }
+  .checklist-card > header { flex-direction: column; gap: 10px; }
+  .plain-summary strong { font-size: 19px; }
+  .trace-detail { padding: 12px; }
+  .statement-totals dl { grid-template-columns: 1fr; }
+}
+.auth-callout.rental-note { display: grid; gap: 6px; }
+.auth-callout.rental-note p { margin: 0; }

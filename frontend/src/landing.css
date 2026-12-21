@@ -344,3 +344,27 @@
 .legal-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 1050px) { .legal-three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .legal-three { grid-template-columns: 1fr; } }
+
+/* Link discreto do hero para a seção de imobiliárias */
+.intro-agency-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 18px; color: var(--green-700); font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Blocos recolhidos: a página fica curta no celular sem esconder nada */
+.lp-more { margin-top: 20px; }
+.lp-more > summary { display: inline-flex; align-items: center; gap: 6px; padding: 10px 0; color: var(--green-700); font-size: 15px; font-weight: 700; cursor: pointer; }
+.lp-more[open] > summary { margin-bottom: 4px; }
+.lp-more .compare-table, .lp-more .simulator { margin-top: 12px; }
+.lp-more .trace-kinds { margin-top: 8px; }
+.path-card .lp-more { margin-top: 4px; }
+.data-note-short { max-width: 760px; margin: 16px 0 0; padding-left: 14px; border-left: 3px solid var(--gold); color: var(--muted); font-size: 14px; line-height: 1.6; }
+
+/* Para imobiliárias */
+.agency-band { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 28px 40px; align-items: end; padding: 40px; background: white; border: 1px solid var(--line); border-radius: 28px; box-shadow: var(--shadow-card); }
+.agency-copy h2 { margin: 14px 0 0; font-family: var(--font-display); font-size: clamp(28px, 3.2vw, 40px); font-weight: 300; line-height: 1.15; }
+.agency-copy > p { margin: 14px 0 20px; color: #3e4b63; font-size: 16px; line-height: 1.6; }
+.agency-copy .agency-limits { margin: 20px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--cream); color: var(--muted); font-size: 13.5px; }
+.agency-actions { display: grid; gap: 12px; justify-items: start; }
+@media (max-width: 780px) {
+  .agency-band { grid-template-columns: 1fr; padding: 26px 20px; border-radius: 24px; }
+  .agency-actions, .agency-actions .button { width: 100%; }
+  .closing-band .pilot-actions { width: 100%; }
+}
