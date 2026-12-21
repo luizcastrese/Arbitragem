@@ -77,25 +77,30 @@ export default function Workspace({
         </div>
 
         <div className="case-list">
-          {cases.map((item) => (
-            <button
-              key={item.id}
-              className={`case-item ${caseData?.id === item.id && !showCreate ? 'active' : ''}`}
-              onClick={() => loadCase(item.id)}
-            >
-              <span className="case-icon"><FolderOpen size={17} /></span>
-              <span className="case-item-content">
-                <strong>{item.title}</strong>
-                <small>{item.claimant} × {item.respondent}</small>
-                <em>
-                  {item.ai_result_status === 'unavailable'
-                    ? 'Análise automática indisponível'
-                    : statusLabels[item.status]}
-                  {' · '}{item.documents_count} doc.
-                </em>
-              </span>
-            </button>
-          ))}
+          {cases.map((item) => {
+            const rentalItem = (item.pathway?.matter_framework_id || item.framework_id) === RENTAL_EXIT
+            return (
+              <button
+                key={item.id}
+                className={`case-item ${caseData?.id === item.id && !showCreate ? 'active' : ''}`}
+                onClick={() => loadCase(item.id)}
+              >
+                <span className="case-icon"><FolderOpen size={17} /></span>
+                <span className="case-item-content">
+                  <strong>{item.title}</strong>
+                  <small>{item.claimant} {rentalItem ? 'e' : '×'} {item.respondent}</small>
+                  <em>
+                    {item.ai_result_status === 'unavailable' && !rentalItem
+                      ? 'Análise automática indisponível'
+                      : rentalItem
+                        ? rentalStatusLabel(item)
+                        : statusLabels[item.status]}
+                    {' · '}{item.documents_count} doc.
+                  </em>
+                </span>
+              </button>
+            )
+          })}
           {!cases.length && (
             <div className="empty-cases">
               <FolderOpen size={24} />
@@ -129,24 +134,31 @@ export default function Workspace({
 }
 
 function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
-  const [matterId, setMatterId] = useState(MATTERS[0].id)
+  // Locação residencial é o fluxo principal; as outras matérias ficam numa
+  // opção secundária, recolhida, para quem precisar delas.
+  const [matterId, setMatterId] = useState(RENTAL_EXIT)
+  const [showOtherMatters, setShowOtherMatters] = useState(false)
   const [entryPoint, setEntryPoint] = useState('pre_litigation')
   const [creatorRole, setCreatorRole] = useState('claimant')
   const [actingAsCounsel, setActingAsCounsel] = useState(false)
   const rental = matterId === RENTAL_EXIT
   const matter = MATTERS.find((item) => item.id === matterId)
+  const otherMatters = MATTERS.filter((item) => item.id !== RENTAL_EXIT)
   return (
     <section className="surface create-surface">
       <div className="surface-header">
         <span className="number-badge">1</span>
         <div>
-          <span className="section-label">Comece por aqui</span>
-          <h2>Qual conflito será resolvido?</h2>
-          <p>Identifique as partes, a matéria e se já existe processo na Justiça.</p>
+          <span className="section-label">{rental ? 'Acerto de saída de locação residencial' : 'Comece por aqui'}</span>
+          <h2>{rental ? 'Abra o acerto da locação' : 'Qual conflito será resolvido?'}</h2>
+          <p>{rental
+            ? 'Diga quem abre o acerto e quem será convidado. Depois, vocês enviam os documentos e conferem a mesma conta.'
+            : 'Identifique as partes, a matéria e se já existe processo na Justiça.'}</p>
         </div>
       </div>
 
       <form onSubmit={onSubmit} className="guided-form">
+        <input type="hidden" name="matter_framework_id" value={matterId} />
         <label className="field full">
           <span>Nome do caso</span>
           <small>Use um título curto que ajude você a encontrá-lo depois.</small>
@@ -159,22 +171,26 @@ function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
         </label>
         <label className="field">
           <span>{rental ? 'Quem abre o acerto' : 'Reclamante'}</span>
-          <small>{rental ? 'Seu nome. Locador ou locatário: o papel de cada um é indicado nos documentos.' : 'Quem abre o caso.'}</small>
-          <input name="claimant" placeholder="Ex.: Maria da Silva" required minLength="2" />
+          <small>{rental ? 'Seu nome. Quem é locador e quem é locatário sai do contrato.' : 'Quem abre o caso.'}</small>
+          <input name="claimant" placeholder="Ex.: Maria da Silva" required minLength="2" autoComplete="name" />
         </label>
         <label className="field">
-          <span>{rental ? 'Outra parte' : 'Reclamada'}</span>
-          <small>{rental ? 'Quem será convidado a conferir o acerto com você.' : 'A outra parte, que responderá ao caso.'}</small>
+          <span>{rental ? 'Quem será convidado' : 'Reclamada'}</span>
+          <small>{rental ? 'A outra parte da locação, que confere o acerto com você.' : 'A outra parte, que responderá ao caso.'}</small>
           <input name="respondent" placeholder={rental ? 'Ex.: João Santos' : 'Ex.: Banco Exemplo S.A.'} required minLength="2" />
         </label>
-        <label className="field">
-          <span>Você atua como</span>
-          <small>O convidado recebe o papel oposto.</small>
-          <select name="creator_role" value={creatorRole} onChange={(event) => setCreatorRole(event.target.value)}>
-            <option value="claimant">Reclamante (quem abre a reclamação)</option>
-            <option value="respondent">Reclamada (a outra parte)</option>
-          </select>
-        </label>
+        {rental ? (
+          <input type="hidden" name="creator_role" value="claimant" />
+        ) : (
+          <label className="field">
+            <span>Você atua como</span>
+            <small>O convidado recebe o papel oposto.</small>
+            <select name="creator_role" value={creatorRole} onChange={(event) => setCreatorRole(event.target.value)}>
+              <option value="claimant">Reclamante (quem abre a reclamação)</option>
+              <option value="respondent">Reclamada (a outra parte)</option>
+            </select>
+          </label>
+        )}
         <div className="field counsel-field">
           <label className="check-line">
             <input
@@ -187,57 +203,73 @@ function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
           </label>
           {actingAsCounsel && (
             <>
-              <small>Informe a OAB. Ela fica registrada no caso; você segue como {creatorRole === 'claimant' ? 'reclamante' : 'reclamada'} no procedimento.</small>
+              <small>
+                Informe a OAB. Ela fica registrada no caso; você segue como
+                {rental ? ' quem abriu o acerto' : creatorRole === 'claimant' ? ' reclamante' : ' reclamada'} no procedimento.
+              </small>
               <input name="counsel_bar_number" placeholder="OAB/SP 123456" required maxLength="30" autoComplete="off" />
             </>
           )}
         </div>
-        <label className="field">
-          <span>Matéria</span>
-          <small>Define as regras aplicadas, as exclusões e o limite de valor.</small>
-          <select name="matter_framework_id" value={matterId} onChange={(event) => setMatterId(event.target.value)}>
-            {MATTERS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select>
-        </label>
         {rental && (
-          <div className="full-row auth-callout" role="note">
-            <strong>Locador e inquilino decidem se aceitam a solução.</strong>
+          <div className="full-row auth-callout rental-note" role="note">
+            <strong>Locador e locatário decidem se aceitam a solução.</strong>
             <p>O piloto trata de caução em dinheiro, reparos, multa e encargos finais.
-              Não trata de despejo. Participar não obriga ninguém a aceitar a proposta da IA.</p>
-            <p>Separe o contrato, a entrega das chaves, os laudos de entrada e saída com
-              ressalvas, extratos e comprovantes. Inclua descrições em texto das fotos.</p>
+              Não trata de despejo. Participar não obriga ninguém a aceitar a proposta.</p>
+            <p>Tenha à mão o contrato, a entrega das chaves, as vistorias de entrada e saída,
+              extratos e comprovantes. Fotos precisam de descrição em texto.</p>
           </div>
         )}
-        {matter?.consumer && (
-          <label className="field">
-            <span>Quem é o consumidor?</span>
-            <small>Em consumo, a arbitragem só vale se o consumidor a escolher.</small>
-            <select name="consumer_party" defaultValue="claimant">
-              <option value="claimant">A reclamante</option>
-              <option value="respondent">A reclamada</option>
-            </select>
-          </label>
-        )}
-        <label className="field">
-          <span>Já existe processo?</span>
-          <small>A Valinor atua antes do processo ou no lugar de um processo já ajuizado.</small>
-          <select name="entry_point" value={entryPoint} onChange={(event) => setEntryPoint(event.target.value)}>
-            <option value="pre_litigation">Não, ainda não há processo</option>
-            <option value="pending_lawsuit">Sim, o processo já foi ajuizado</option>
-          </select>
-        </label>
-        {entryPoint === 'pending_lawsuit' && (
+
+        {!rental && (
           <>
             <label className="field">
-              <span>Número do processo</span>
-              <small>Padrão CNJ: NNNNNNN-DD.AAAA.J.TR.OOOO.</small>
-              <input name="lawsuit_number" placeholder="0001234-71.2024.8.26.0100" required maxLength="30" />
+              <span>Matéria</span>
+              <small>Define as regras aplicadas, as exclusões e o limite de valor.</small>
+              <select value={matterId} onChange={(event) => setMatterId(event.target.value)}>
+                {MATTERS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </select>
             </label>
+            {matter?.consumer && (
+              <label className="field">
+                <span>Quem é o consumidor?</span>
+                <small>Em consumo, a arbitragem só vale se o consumidor a escolher.</small>
+                <select name="consumer_party" defaultValue="claimant">
+                  <option value="claimant">A reclamante</option>
+                  <option value="respondent">A reclamada</option>
+                </select>
+              </label>
+            )}
+          </>
+        )}
+
+        {rental ? (
+          // O piloto de locação atua antes de qualquer processo.
+          <input type="hidden" name="entry_point" value="pre_litigation" />
+        ) : (
+          <>
             <label className="field">
-              <span>Juízo</span>
-              <small>Vara ou juizado onde o processo tramita.</small>
-              <input name="court" placeholder="Ex.: 1ª Vara Cível de São Paulo" required minLength="3" />
+              <span>Já existe processo?</span>
+              <small>A Valinor atua antes do processo ou no lugar de um processo já ajuizado.</small>
+              <select name="entry_point" value={entryPoint} onChange={(event) => setEntryPoint(event.target.value)}>
+                <option value="pre_litigation">Não, ainda não há processo</option>
+                <option value="pending_lawsuit">Sim, o processo já foi ajuizado</option>
+              </select>
             </label>
+            {entryPoint === 'pending_lawsuit' && (
+              <>
+                <label className="field">
+                  <span>Número do processo</span>
+                  <small>Padrão CNJ: NNNNNNN-DD.AAAA.J.TR.OOOO.</small>
+                  <input name="lawsuit_number" placeholder="0001234-71.2024.8.26.0100" required maxLength="30" />
+                </label>
+                <label className="field">
+                  <span>Juízo</span>
+                  <small>Vara ou juizado onde o processo tramita.</small>
+                  <input name="court" placeholder="Ex.: 1ª Vara Cível de São Paulo" required minLength="3" />
+                </label>
+              </>
+            )}
           </>
         )}
 
@@ -257,8 +289,30 @@ function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
             <button type="button" className="button ghost" onClick={onCancel}>Cancelar</button>
           )}
           <button className="button primary" disabled={busy || Boolean(unverifiedEmail)}>
-            Criar caso e adicionar documentos <ArrowRight size={17} />
+            {rental ? 'Abrir o acerto e enviar documentos' : 'Criar caso e adicionar documentos'} <ArrowRight size={17} />
           </button>
+        </div>
+
+        <div className="full-row other-matters">
+          {rental ? (
+            showOtherMatters ? (
+              <label className="mini-field">
+                <span>Outro tipo de conflito</span>
+                <select value="" onChange={(event) => event.target.value && setMatterId(event.target.value)}>
+                  <option value="">Escolha a matéria</option>
+                  {otherMatters.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                </select>
+              </label>
+            ) : (
+              <button type="button" className="link-button" onClick={() => setShowOtherMatters(true)}>
+                Não é locação residencial? Ver outras matérias
+              </button>
+            )
+          ) : (
+            <button type="button" className="link-button" onClick={() => { setMatterId(RENTAL_EXIT); setEntryPoint('pre_litigation') }}>
+              Voltar ao acerto de locação residencial
+            </button>
+          )}
         </div>
       </form>
     </section>
@@ -314,6 +368,42 @@ function CaseWorkspace({
     respondent: userHasRole(caseData, user, 'respondent')
   }
 
+  // Ação da etapa atual; fora dela (desfecho, processamento) não há o que fazer.
+  const nextAction = caseData.status !== 'reviewed'
+    && caseData.status !== 'attested'
+    && caseData.status !== 'contested'
+    && caseData.status !== 'agreement'
+    && !String(caseData.status || '').startsWith('processing') && (
+    <NextAction
+      caseData={caseData}
+      busy={busy}
+      documentName={documentName}
+      documentText={documentText}
+      documentParty={documentParty}
+      materialType={materialType}
+      documentPurpose={documentPurpose}
+      setDocumentName={setDocumentName}
+      setDocumentText={setDocumentText}
+      setDocumentParty={setDocumentParty}
+      setMaterialType={setMaterialType}
+      setDocumentPurpose={setDocumentPurpose}
+      addTextDocument={addTextDocument}
+      uploadPdf={uploadPdf}
+      run={run}
+      request={request}
+      actorHeaders={actorHeaders}
+      claimantResponse={claimantResponse}
+      respondentResponse={respondentResponse}
+      conciliationUpdate={conciliationUpdate}
+      setClaimantResponse={setClaimantResponse}
+      setRespondentResponse={setRespondentResponse}
+      setConciliationUpdate={setConciliationUpdate}
+      roles={roles}
+      terms={terms}
+      privacy={privacy}
+    />
+  )
+
   return (
     <>
       <section className="case-heading">
@@ -333,7 +423,7 @@ function CaseWorkspace({
         </div>}
       </section>
 
-      {caseData.documents.length > 0 && <CaseBrief caseData={caseData} />}
+      {!isRental && caseData.documents.length > 0 && <CaseBrief caseData={caseData} />}
 
       {!isRental && <ProcessSteps
         currentStage={displayedStage}
@@ -341,45 +431,15 @@ function CaseWorkspace({
         endedLabel={endedEarly ? statusLabels[caseData.status] || statusLabels.withdrawn : null}
       />}
 
-      {caseData.status !== 'reviewed'
-        && caseData.status !== 'attested'
-        && caseData.status !== 'contested'
-        && caseData.status !== 'agreement'
-        && !String(caseData.status || '').startsWith('processing') && (
-        <NextAction
-          caseData={caseData}
-          busy={busy}
-          documentName={documentName}
-          documentText={documentText}
-          documentParty={documentParty}
-          materialType={materialType}
-          documentPurpose={documentPurpose}
-          setDocumentName={setDocumentName}
-          setDocumentText={setDocumentText}
-          setDocumentParty={setDocumentParty}
-          setMaterialType={setMaterialType}
-          setDocumentPurpose={setDocumentPurpose}
-          addTextDocument={addTextDocument}
-          uploadPdf={uploadPdf}
-          run={run}
-          request={request}
-          actorHeaders={actorHeaders}
-          claimantResponse={claimantResponse}
-          respondentResponse={respondentResponse}
-          conciliationUpdate={conciliationUpdate}
-          setClaimantResponse={setClaimantResponse}
-          setRespondentResponse={setRespondentResponse}
-          setConciliationUpdate={setConciliationUpdate}
-          roles={roles}
-          terms={terms}
-          privacy={privacy}
-        />
-      )}
-
-      {caseData.pathway?.matter_framework_id === RENTAL_EXIT && (
+      {isRental ? (
+        // Locação: a jornada de oito etapas vem primeiro; o resumo e a ação da
+        // etapa (adesão, envio de documentos, negociação) ficam logo abaixo dela.
         <RentalCase caseData={caseData} roles={roles} request={request} run={run}
-          actorHeaders={actorHeaders} busy={busy} />
-      )}
+          actorHeaders={actorHeaders} busy={busy}>
+          {caseData.documents.length > 0 && <CaseBrief caseData={caseData} />}
+          {nextAction}
+        </RentalCase>
+      ) : nextAction}
 
       {CALCULATION_MATTERS.has(caseData.pathway?.matter_framework_id)
         && (caseData.documents.length > 0 || caseData.calculation) && (
@@ -413,6 +473,7 @@ function CaseWorkspace({
 
       <OperationsCard
         quick={quick}
+        rental={isRental}
         caseData={caseData}
         busy={busy}
         isPending={isPending}
@@ -842,7 +903,7 @@ function DecisionRecordCard({ caseData, isPending, run }) {
         <span className="action-icon"><FileCheck2 size={22} /></span>
         <div>
           <span className="section-label">Documento final · Auto nº {record.record_number}</span>
-          <h3>Auto da decisão: {title}</h3>
+          <h3>{rental ? `Documento final: ${title}` : `Auto da decisão: ${title}`}</h3>
           <p>{record.outcome?.summary}</p>
         </div>
       </div>
@@ -871,7 +932,10 @@ function DecisionRecordCard({ caseData, isPending, run }) {
   )
 }
 
-function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders, user, quick = false }) {
+function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders, user, quick = false, rental = false }) {
+  // Locação e acordo rápido não usam a agenda processual genérica: os prazos
+  // do acerto aparecem na jornada.
+  const showAgenda = !quick && !rental
   const [inviteLink, setInviteLink] = useState('')
   const [inviteNotice, setInviteNotice] = useState('')
   const deadlines = caseData.deadlines || []
@@ -952,8 +1016,8 @@ function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders,
     <section className={`operations-card${quick ? ' quick' : ''}`}>
       <div className="card-title-row">
         <div>
-          <span className="section-label">{quick ? 'Convite' : 'Acesso, agenda e entrega'}</span>
-          <h3>{quick ? 'Convide a outra parte' : 'Condução pelas partes'}</h3>
+          <span className="section-label">{quick ? 'Convite' : rental ? 'Participantes e relatório' : 'Acesso, agenda e entrega'}</span>
+          <h3>{quick || rental ? 'Convide a outra parte' : 'Condução pelas partes'}</h3>
         </div>
         {!quick && (
           <button className="button secondary" onClick={downloadReport} disabled={isPending('download:report')}>
@@ -1011,7 +1075,7 @@ function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders,
           {!canConduct && <small>Somente as partes podem criar novos convites.</small>}
         </div>
 
-        {!quick && (
+        {showAgenda && (
           <div className="operation-block">
             <div className="operation-title"><Clock3 size={18} /><strong>Agenda processual</strong></div>
             <p>Defina datas claras para manifestação, documentos ou negociação. A situação é calculada automaticamente.</p>
@@ -1310,7 +1374,9 @@ function NextAction({
             <label className="upload-option">
               <span className="upload-option-icon"><Upload size={21} /></span>
               <strong>Enviar um PDF</strong>
-              <small>Contrato, proposta, nota fiscal ou outro documento.</small>
+              <small>{isRental
+                ? 'Contrato, vistorias, extratos ou boletos. Para ligar o arquivo a um item, envie pelo checklist do acerto.'
+                : 'Contrato, proposta, nota fiscal ou outro documento.'}</small>
               <span className="button secondary">Escolher arquivo</span>
               <input type="file" accept="application/pdf" onChange={uploadPdf} disabled={busy || !roles[documentParty]} />
             </label>
@@ -1385,8 +1451,8 @@ function NextAction({
           <div className="blocking-note">
             <AlertTriangle size={17} />
             <span>
-              Reclamante: {caseData.submission?.claimant?.ready ? 'apresentação encerrada' : 'ainda pode incluir material'}.
-              {' '}Reclamada: {caseData.submission?.respondent?.ready ? 'apresentação encerrada' : 'ainda pode incluir material'}.
+              {isRental ? caseData.claimant : 'Reclamante'}: {caseData.submission?.claimant?.ready ? 'apresentação encerrada' : 'ainda pode incluir material'}.
+              {' '}{isRental ? caseData.respondent : 'Reclamada'}: {caseData.submission?.respondent?.ready ? 'apresentação encerrada' : 'ainda pode incluir material'}.
               {' '}{!caseData.consent?.complete ? 'A adesão das duas partes ainda está pendente. ' : ''}
               {!caseData.contradictory?.complete
                 ? 'Cada material precisa de ciência e resposta antes de o gestor travar.'
@@ -1412,13 +1478,13 @@ function ConsentPanel({ caseData, busy, run, request, actorHeaders, roles, terms
   const entries = [
     {
       party: 'claimant',
-      label: 'Reclamante',
+      label: rental ? roleLabel('claimant', caseData) : 'Reclamante',
       name: caseData.claimant,
       consent: caseData.consent?.claimant
     },
     {
       party: 'respondent',
-      label: 'Reclamada',
+      label: rental ? roleLabel('respondent', caseData) : 'Reclamada',
       name: caseData.respondent,
       consent: caseData.consent?.respondent
     }
@@ -1445,7 +1511,7 @@ function ConsentPanel({ caseData, busy, run, request, actorHeaders, roles, terms
             {entry.consent?.accepted ? (
               <em>
                 <Check size={14} /> Aceitou
-                {pathway?.arbitration_elections?.[entry.party]?.elected ? ' · escolheu arbitragem' : ''}
+                {!rental && pathway?.arbitration_elections?.[entry.party]?.elected ? ' · escolheu arbitragem' : ''}
               </em>
             ) : roles[entry.party] ? (
               <span className="consent-action">
@@ -1511,13 +1577,13 @@ function ConsentPanel({ caseData, busy, run, request, actorHeaders, roles, terms
         {rental ? (
           <span>A participação é voluntária. Cada parte pode apresentar provas e responder à outra.
             Primeiro, buscamos um acordo. Se ele não ocorrer, a IA pode sugerir uma solução
-            fundamentada ou se abster. Este piloto não oferece arbitragem. A sugestão só se
-            torna acordo se ambos aceitarem expressamente a mesma versão após o prazo de reflexão.
-            O acatamento individual é irrevogável e impede o recurso de quem acatou.</span>
+            fundamentada ou se abster. A sugestão só se torna acordo se locador e locatário
+            aceitarem expressamente a mesma versão após o prazo de reflexão. O aceite individual
+            é irrevogável. Sem acordo, cada parte sai com o documento final e segue pela via que escolher.</span>
         ) : (
           <span>adesão voluntária, antes do processo ou com processo ajuizado; acesso a todo material e oportunidade de resposta; acordo primeiro, só com o aceite das duas partes; sem acordo, decisão da IA com raciocínio e cálculos visíveis, que só é arbitragem se as duas partes a escolherem (em consumo, por escolha do consumidor depois do conflito) e vira sentença arbitral com a assinatura do árbitro pessoa física; sem essa escolha, a decisão não obriga; auditoria e recurso automáticos; na dúvida, o sistema se abstém; ao final, um auto assinado que diz o efeito jurídico do resultado.</span>
         )}
-        {pathway && (
+        {pathway && !rental && (
           <span className="pathway-line">
             {pathway.entry_label}
             {pathway.lawsuit ? ` · processo ${pathway.lawsuit.number} (${pathway.lawsuit.court})` : ''}
@@ -1581,11 +1647,15 @@ function PartyPosition({
   setDraft
 }) {
   const recorded = latest.party_positions?.[party]
-  const label = party === 'claimant' ? 'parte reclamante' : 'parte reclamada'
+  const rental = caseData.pathway?.matter_framework_id === RENTAL_EXIT
+  // Na locação, a posição é de uma pessoa nomeada, não de "reclamante/reclamada".
+  const label = rental
+    ? `de ${caseData[party]}`
+    : party === 'claimant' ? 'da parte reclamante' : 'da parte reclamada'
   if (recorded) {
     return (
       <p className="consent-note">
-        Posição da {label} registrada
+        Posição {label} registrada
         {recorded.waived ? ' (nada a acrescentar).' : '.'}
       </p>
     )
@@ -1593,11 +1663,13 @@ function PartyPosition({
   return (
     <div className="evidence-response">
       <label className="mini-field">
-        <span>Posição da {label} nesta rodada</span>
+        <span>Posição {label} nesta rodada</span>
         <textarea
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder="O que aceita, recusa ou o fato novo que o gestor deve considerar."
+          placeholder={rental
+            ? 'O que aceita, o que recusa ou o fato novo que deve ser considerado.'
+            : 'O que aceita, recusa ou o fato novo que o gestor deve considerar.'}
         />
       </label>
       <div>
@@ -1655,6 +1727,7 @@ function ConciliationActions({
   const rounds = caseData.conciliation_rounds || []
   const latest = rounds[rounds.length - 1] || caseData.conciliation || {}
   const agreement = latest.agreement || { responses: {} }
+  const rental = caseData.pathway?.matter_framework_id === RENTAL_EXIT
 
   function answerAgreement(party, accepted, reason = '') {
     return run(
@@ -1719,6 +1792,7 @@ function ConciliationActions({
         <RefuseProposal
           key={`refuse-${party}`}
           party={party}
+          rental={rental}
           refused={agreement.responses?.[party]?.accepted === false}
           disabled={busy || agreement.responses?.[party]?.accepted === true}
           onRefuse={(who, reason) => answerAgreement(who, false, reason)}
@@ -1728,7 +1802,9 @@ function ConciliationActions({
       <small className="consent-note">
         {agreement.complete
           ? 'Acordo formado: as duas partes aceitaram a mesma proposta.'
-          : 'O acordo só se forma com o aceite separado das duas partes. O gestor, não uma delas, decide se abre outra rodada ou segue ao julgamento.'}
+          : rental
+            ? 'O acordo só se forma com o aceite separado de locador e locatário. Sem acordo, pode haver outra rodada ou uma proposta fundamentada da IA, que também só vale se as duas partes a aceitarem.'
+            : 'O acordo só se forma com o aceite separado das duas partes. O gestor, não uma delas, decide se abre outra rodada ou segue ao julgamento.'}
       </small>
     </div>
   )
@@ -2104,6 +2180,7 @@ function Conclusion({ caseData }) {
 }
 
 function AnalysisDetails({ caseData }) {
+  const rental = caseData.pathway?.matter_framework_id === RENTAL_EXIT
   const conciliationRounds = caseData.conciliation_rounds
     || (caseData.conciliation ? [caseData.conciliation] : [])
   const organized = caseData.organized
@@ -2115,12 +2192,14 @@ function AnalysisDetails({ caseData }) {
       <div className="analysis-heading">
         <span className="section-label">O que o sistema encontrou</span>
         <h2>Resumo da análise</h2>
-        <p>Veja os fatos organizados, a decisão do agente julgador e sua auditoria independente.</p>
+        <p>{rental
+          ? 'Veja as rodadas de negociação, os pontos organizados e, se houver, a proposta da IA e a sua conferência.'
+          : 'Veja os fatos organizados, a decisão do agente julgador e sua auditoria independente.'}</p>
       </div>
 
       <div className="analysis-grid">
         {conciliationRounds.length > 0 && (
-          <ConciliationHistory rounds={conciliationRounds} />
+          <ConciliationHistory rounds={conciliationRounds} rental={rental} />
         )}
 
         {organized && (
@@ -2131,7 +2210,7 @@ function AnalysisDetails({ caseData }) {
         )}
 
         {decision && (
-          <SummaryCard icon={<Gavel size={19} />} title="Decisão da IA">
+          <SummaryCard icon={<Gavel size={19} />} title={rental ? 'Proposta da IA (não vinculante)' : 'Decisão da IA'}>
             <p>{decisionDisplayText(decision)}</p>
             <ListBlock title="Fundamentos" items={decisionDisplayReasoning(decision)} />
             <ListBlock title="Limitações" items={decisionDisplayLimitations(decision)} tone="warning" />
@@ -2142,7 +2221,7 @@ function AnalysisDetails({ caseData }) {
         )}
 
         {review && (
-          <SummaryCard icon={<ShieldCheck size={19} />} title="Auditoria independente">
+          <SummaryCard icon={<ShieldCheck size={19} />} title={rental ? 'Conferência automática da proposta' : 'Auditoria independente'}>
             <p>{review.framework_alignment}</p>
             <ListBlock title="Riscos identificados" items={auditDisplayRisks(review)} tone="warning" />
             <ListBlock title="Questões encontradas" items={auditDisplayIssues(review)} />
@@ -2153,13 +2232,13 @@ function AnalysisDetails({ caseData }) {
   )
 }
 
-function ConciliationHistory({ rounds }) {
+function ConciliationHistory({ rounds, rental = false }) {
   return (
     <article className="summary-card conciliation-history">
       <div className="summary-card-title">
         <span><Handshake size={19} /></span>
         <div>
-          <h3>Rodadas de conciliação e mediação</h3>
+          <h3>{rental ? 'Rodadas de negociação' : 'Rodadas de conciliação e mediação'}</h3>
           <small>{rounds.length} {rounds.length === 1 ? 'tentativa registrada' : 'tentativas registradas'}</small>
         </div>
       </div>
@@ -2168,7 +2247,7 @@ function ConciliationHistory({ rounds }) {
           <section className="round-item" key={`round-${round.round_number || index + 1}`}>
             <div className="round-number">{round.round_number || index + 1}</div>
             <div>
-              <span className="round-path">{conciliationPathLabel(round.recommended_path)}</span>
+              <span className="round-path">{conciliationPathLabel(round.recommended_path, rental)}</span>
               <h4>Rodada {round.round_number || index + 1}</h4>
               <p>{round.neutral_summary}</p>
               <ListBlock title="Interesses em comum" items={round.common_interests} />
@@ -2257,13 +2336,16 @@ function Fact({ label, value, note }) {
   )
 }
 
+// Rótulo de status do acerto de locação: proposta voluntária, sem "decisão".
+function rentalStatusLabel(caseData) {
+  const conclusion = caseData.procedure_conclusion
+  if (conclusion === 'withdrawn' || caseData.status === 'withdrawn') return RENTAL_STATUS_LABELS.withdrawn
+  if (conclusion === 'inconclusive') return RENTAL_STATUS_LABELS.inconclusive
+  return RENTAL_STATUS_LABELS[caseData.status] || statusLabels[caseData.status] || caseData.status
+}
+
 function procedureLabel(caseData) {
-  if (caseData.pathway?.matter_framework_id === RENTAL_EXIT) {
-    const conclusion = caseData.procedure_conclusion
-    if (conclusion === 'withdrawn' || caseData.status === 'withdrawn') return RENTAL_STATUS_LABELS.withdrawn
-    if (conclusion === 'inconclusive') return RENTAL_STATUS_LABELS.inconclusive
-    return RENTAL_STATUS_LABELS[caseData.status] || statusLabels[caseData.status] || caseData.status
-  }
+  if (caseData.pathway?.matter_framework_id === RENTAL_EXIT) return rentalStatusLabel(caseData)
   const conclusion = caseData.procedure_conclusion
   const verification = caseData.verification || {}
   const review = caseData.review || {}
@@ -2313,11 +2395,11 @@ function decisionDisplayText(decision = {}) {
   return decision.decision
 }
 
-function conciliationPathLabel(path) {
+function conciliationPathLabel(path, rental = false) {
   return {
     conciliation: 'Tentar conciliação com proposta objetiva',
     mediation: 'Tentar mediação para construção conjunta',
-    adjudication: 'Seguir para julgamento',
+    adjudication: rental ? 'Sem acordo: seguir para a proposta da IA' : 'Seguir para julgamento',
     human_screening: 'Composição automática não concluída'
   }[path] || 'Não informado'
 }

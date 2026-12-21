@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { HeroArt } from './ValinorMark.jsx'
 import {
   ArrowRight,
+  Building2,
   Check,
   Clock,
   FileSearch,
@@ -39,24 +40,40 @@ const PILLARS = [
 
 const SIDES = {
   landlord: [
-    'Aluguel proporcional, encargos e reparos atribuíveis calculados com prova, não com estimativa.',
+    'Aluguel, encargos e reparos calculados com prova, não com estimativa.',
     'Vistoria de saída lida ao lado da de entrada, item por item.',
-    'Proposta sem esperar pauta de audiência.',
-    'Encerramento com termo de acordo ou com documento organizado para a Justiça.'
+    'Termo de acordo ou documento organizado, se precisar ir à Justiça.'
   ],
   tenant: [
     'Caução, rendimentos e cada desconto à vista, com documento e fórmula.',
-    'Contestação lançamento por lançamento, sem travar o resto do acerto.',
-    'Desgaste natural e defeito preexistente separados de dano.',
-    'Devolução combinada sem precisar entrar com ação, se houver acordo.'
+    'Contestação item por item, sem travar o resto do acerto.',
+    'Desgaste natural separado de dano.'
   ],
   common: [
-    'As mesmas regras, os mesmos prazos e o acesso a todo o material.',
-    'Ninguém é obrigado a aceitar a proposta, nem a ficar no procedimento.',
-    'Tudo online, sem audiência e sem deslocamento.',
-    'Histórico completo e verificável, do primeiro documento ao documento final.'
+    'As mesmas regras e o mesmo material para os dois lados.',
+    'Ninguém é obrigado a aceitar a proposta nem a ficar no procedimento.',
+    'Tudo online, sem audiência e sem deslocamento.'
   ]
 }
+
+// Versão curta da comparação, sem citação de lei, para ler no celular. A
+// tabela completa (Juizado, Justiça comum e Valinor) fica logo abaixo, recolhida.
+const COMPARISON_SHORT = [
+  ['Primeira proposta', 'Na audiência de conciliação, quando há pauta.', 'Assim que os documentos são travados.'],
+  ['Custos', 'Custas (exceto no 1º grau do Juizado), honorários e deslocamento.', 'Preço do procedimento. Sem custas judiciais; advogado opcional.'],
+  ['Onde acontece', 'Audiências em data marcada pelo juízo.', 'Online, cada parte no seu tempo.'],
+  ['A conta', 'Cada parte apresenta a sua; a conferência vem na sentença.', 'Cada valor com documento, trecho e fórmula.'],
+  ['Sem acordo', 'Sentença que obriga e pode ser executada.', 'Nada obriga ninguém. Cada parte leva o documento final à via que escolher.']
+]
+
+// Seção para imobiliárias: o que o piloto oferece a quem administra a
+// carteira. Sem métrica nem promessa de resultado.
+const AGENCY_POINTS = [
+  'Locador e locatário conferem a mesma conta, com cada desconto da caução ligado ao documento.',
+  'Checklist de saída padronizado: contrato, chaves, vistorias, boletos e orçamentos.',
+  'Menos idas e vindas por mensagem para explicar cada desconto.',
+  'Documento final com o histórico completo, com ou sem acordo.'
+]
 
 // Comparação qualitativa: só regras legais e características do procedimento.
 const COMPARISON = [
@@ -194,10 +211,10 @@ const TRACE_KINDS = [
 const GUARANTEES = [
   ['Participação voluntária', 'Ninguém é obrigado a entrar, a ficar nem a aceitar. A Justiça segue aberta a qualquer momento.'],
   ['Contraditório', 'Cada documento é visto e respondido pela outra parte antes de entrar no cálculo.'],
-  ['Acordo só com dois aceites', 'Aceita a mesma versão pelas duas partes, vale como transação (Código Civil, art. 840) e pode ser levada à homologação judicial (CPC, art. 725, VIII). A homologação depende do juiz.'],
-  ['Sugestão que não obriga', 'Sem acordo, a sugestão da IA é uma referência fundamentada. Não é sentença nem sentença arbitral: este piloto não oferece arbitragem.'],
+  ['Acordo só com dois aceites', 'Aceita a mesma versão pelas duas partes, vale como acordo e pode ser levada à homologação judicial, que depende do juiz.'],
+  ['Sugestão que não obriga', 'Sem acordo, a sugestão da IA é só uma referência fundamentada. Não é sentença: este piloto não oferece arbitragem.'],
   ['Abstenção na dúvida', 'Sem prova suficiente ou com necessidade de perícia, o sistema não fecha o saldo e diz o que falta.'],
-  ['Integridade e sigilo', 'Documentos com hash, conjunto travado e assinado, trilha de auditoria encadeada. Só as partes do caso veem o caso.']
+  ['Integridade e sigilo', 'Documentos travados e assinados, com trilha de auditoria. Só as partes veem o caso.']
 ]
 
 const SCOPE_IN = [
@@ -235,21 +252,25 @@ function brl(cents) {
   return sign + 'R$\u00a0' + Math.floor(abs / 100).toLocaleString('pt-BR') + ',' + String(abs % 100).padStart(2, '0')
 }
 
-export default function Landing({ onStart }) {
+export default function Landing({ onStart, onLead }) {
   const mailHref = `mailto:${PILOT_EMAIL}?subject=${encodeURIComponent('Acerto de locação na Valinor')}`
+  const agencyMailHref = `mailto:${PILOT_EMAIL}?subject=${encodeURIComponent('Piloto da Valinor para imobiliárias')}`
+  // Sem o formulário (onLead), o contato do piloto cai no e-mail.
+  const openLead = onLead || (() => { window.location.href = agencyMailHref })
   return (
     <div className="landing">
       <Hero onStart={onStart} />
       <BothSides />
-      <Comparison />
       <HowItWorks />
       <Demo />
+      <ForAgencies onLead={openLead} mailHref={agencyMailHref} />
+      <Comparison />
       <Traceability />
       <Guarantees />
       <Scope />
       <Costs />
       <Faq />
-      <ClosingBand mailHref={mailHref} onStart={onStart} />
+      <ClosingBand mailHref={mailHref} onStart={onStart} onLead={openLead} />
     </div>
   )
 }
@@ -261,9 +282,8 @@ function Hero({ onStart }) {
         <span className="eyebrow">Acerto de saída de locação residencial · piloto</span>
         <h1 id="landing-title">Resolva o acerto da locação com <em>menos tempo</em>, menos custos e mais transparência.</h1>
         <p>
-          Locador e locatário apresentam suas provas, conferem cada cálculo e acompanham a
-          fundamentação de cada conclusão. Tudo em um único ambiente, com liberdade para aceitar
-          ou contestar a proposta.
+          Locador e locatário enviam as provas e conferem a mesma conta, item por item.
+          Ninguém é obrigado a aceitar a proposta.
         </p>
         <div className="intro-actions">
           <button type="button" className="button gold" onClick={onStart}>
@@ -271,6 +291,7 @@ function Hero({ onStart }) {
           </button>
           <a className="button ghost-light" href="#demonstracao">Ver uma demonstração</a>
         </div>
+        <a className="intro-agency-link" href="#imobiliarias"><Building2 size={15} aria-hidden="true" /> É imobiliária? Conheça o piloto</a>
       </div>
       <aside className="intro-art" aria-hidden="true"><HeroArt /></aside>
       <ul className="intro-pillars">
@@ -299,8 +320,8 @@ function SectionHead({ id, label, title, children }) {
 function BothSides() {
   return (
     <section className="lp-section" id="vantagens" aria-labelledby="sides-title">
-      <SectionHead id="sides-title" label="II · Vantagens para os dois lados" title="As mesmas regras, o mesmo material, a mesma conta.">
-        A Valinor não representa nenhum dos lados. Cada parte vê o que a outra apresenta e responde pelas mesmas regras.
+      <SectionHead id="sides-title" label="II · Para os dois lados" title="As mesmas regras, o mesmo material, a mesma conta.">
+        A Valinor não representa nenhum dos lados.
       </SectionHead>
       <div className="sides">
         <article className="side">
@@ -323,36 +344,90 @@ function BothSides() {
 function Comparison() {
   return (
     <section className="lp-section" id="comparacao" aria-labelledby="compare-title">
-      <SectionHead id="compare-title" label="III · Comparação com a via judicial" title="O mesmo acerto pelo Juizado, pela Justiça comum ou pela Valinor.">
-        A via judicial decide e obriga; a Valinor não. Ela serve a quem quer chegar a um acordo
-        mais cedo, com a conta à vista, sem abrir mão da Justiça.
+      <SectionHead id="compare-title" label="VI · Comparação com a via judicial" title="Justiça ou Valinor: o que muda no acerto.">
+        A Justiça decide e obriga; a Valinor não. Ela serve a quem quer chegar a um acordo mais cedo,
+        com a conta à vista, sem abrir mão da Justiça.
       </SectionHead>
-      <div className="compare-table compare-3" role="table" aria-label="Juizado Especial, Justiça comum e Valinor">
+      <div className="compare-table" role="table" aria-label="Via judicial e Valinor">
         <div className="compare-row compare-head" role="row">
-          <span role="columnheader">Dimensão</span>
-          <span role="columnheader">Juizado Especial Cível</span>
-          <span role="columnheader">Justiça comum</span>
+          <span role="columnheader">Ponto</span>
+          <span role="columnheader">Via judicial</span>
           <span role="columnheader">Valinor (piloto)</span>
         </div>
-        {COMPARISON.map(([topic, jec, common, valinor]) => (
+        {COMPARISON_SHORT.map(([topic, court, valinor]) => (
           <div className="compare-row" role="row" key={topic}>
             <strong role="rowheader">{topic}</strong>
-            <span role="cell" data-label="Juizado Especial Cível">{jec}</span>
-            <span role="cell" data-label="Justiça comum">{common}</span>
+            <span role="cell" data-label="Via judicial">{court}</span>
             <span role="cell" data-label="Valinor" className="compare-valinor">{valinor}</span>
           </div>
         ))}
       </div>
-      <aside className="data-note">
-        <strong>Sobre números</strong>
-        <p>
-          Esta página não traz tempos médios do Judiciário. Médias gerais não representam disputas
-          de fim de locação, e ainda não há aqui um recorte oficial do CNJ com fonte, data,
-          abrangência e metodologia. Também não publicamos métricas da Valinor: o piloto ainda não
-          tem volume para isso. Quando houver, os números entram aqui com a referência.
-        </p>
-      </aside>
-      <Simulator />
+      <p className="data-note-short">
+        Sem tempos médios do Judiciário nem métricas da Valinor: não há recorte oficial confiável
+        para fim de locação, e o piloto ainda não tem volume para medir.
+      </p>
+      <details className="lp-more">
+        <summary>Ver a comparação detalhada (Juizado, Justiça comum e Valinor)</summary>
+        <div className="compare-table compare-3" role="table" aria-label="Juizado Especial, Justiça comum e Valinor">
+          <div className="compare-row compare-head" role="row">
+            <span role="columnheader">Dimensão</span>
+            <span role="columnheader">Juizado Especial Cível</span>
+            <span role="columnheader">Justiça comum</span>
+            <span role="columnheader">Valinor (piloto)</span>
+          </div>
+          {COMPARISON.map(([topic, jec, common, valinor]) => (
+            <div className="compare-row" role="row" key={topic}>
+              <strong role="rowheader">{topic}</strong>
+              <span role="cell" data-label="Juizado Especial Cível">{jec}</span>
+              <span role="cell" data-label="Justiça comum">{common}</span>
+              <span role="cell" data-label="Valinor" className="compare-valinor">{valinor}</span>
+            </div>
+          ))}
+        </div>
+        <aside className="data-note">
+          <strong>Sobre números</strong>
+          <p>
+            Esta página não traz tempos médios do Judiciário. Médias gerais não representam disputas
+            de fim de locação, e ainda não há aqui um recorte oficial do CNJ com fonte, data,
+            abrangência e metodologia. Também não publicamos métricas da Valinor: o piloto ainda não
+            tem volume para isso. Quando houver, os números entram aqui com a referência.
+          </p>
+        </aside>
+      </details>
+      <details className="lp-more">
+        <summary>Simular os custos com os seus números</summary>
+        <Simulator />
+      </details>
+    </section>
+  )
+}
+
+function ForAgencies({ onLead, mailHref }) {
+  return (
+    <section className="lp-section" id="imobiliarias" aria-labelledby="agency-title">
+      <div className="agency-band">
+        <div className="agency-copy">
+          <span className="section-label">V · Para imobiliárias</span>
+          <h2 id="agency-title">Leve o acerto de saída da sua carteira para um só lugar.</h2>
+          <p>
+            Estamos abrindo o piloto para imobiliárias que acompanham saídas de locação residencial.
+            Conte quantos acertos você faz por mês e combinamos um teste com casos reais.
+          </p>
+          <ul className="record-list">
+            {AGENCY_POINTS.map((item) => <li key={item}><Check size={16} aria-hidden="true" />{item}</li>)}
+          </ul>
+          <p className="agency-limits">
+            Limites do piloto: quem aceita ou recusa são locador e locatário, nunca a imobiliária;
+            disputas em que a própria imobiliária é parte ficam de fora; preço sob consulta.
+          </p>
+        </div>
+        <div className="agency-actions">
+          <button type="button" className="button gold" onClick={onLead}>
+            <Building2 size={17} aria-hidden="true" /> Quero testar o piloto
+          </button>
+          <a className="pilot-mail" href={mailHref}><Mail size={15} aria-hidden="true" /> Prefiro escrever: {PILOT_EMAIL}</a>
+        </div>
+      </div>
     </section>
   )
 }
@@ -451,7 +526,7 @@ function Simulator() {
 function HowItWorks() {
   return (
     <section className="lp-section" id="como" aria-labelledby="how-title">
-      <SectionHead id="how-title" label="IV · Como funciona" title="Oito etapas, com responsável e próximo passo sempre à vista." />
+      <SectionHead id="how-title" label="III · Como funciona" title="Oito etapas, com responsável e próximo passo sempre à vista." />
       <ol className="how-steps how-eight">
         {STEPS.map(([title, text], index) => (
           <li key={title}>
@@ -483,7 +558,7 @@ function Demo() {
   )
   return (
     <section className="lp-section" id="demonstracao" aria-labelledby="demo-title">
-      <SectionHead id="demo-title" label="V · Demonstração interativa" title="Clique em um lançamento e veja de onde ele vem.">
+      <SectionHead id="demo-title" label="IV · Demonstração interativa" title="Clique em um lançamento e veja de onde ele vem.">
         Caso fictício, com documentos sintéticos criados para esta página. Nenhum dado é de pessoa real.
       </SectionHead>
       <article className="demo">
@@ -551,25 +626,28 @@ function Demo() {
 function Traceability() {
   return (
     <section className="lp-section" id="rastreabilidade" aria-labelledby="trace-title">
-      <SectionHead id="trace-title" label="VI · Rastreabilidade" title="Você sabe de onde vem cada conclusão.">
-        Cada valor, cada premissa e cada conclusão podem ser conferidos diretamente nas evidências que lhes deram origem.
+      <SectionHead id="trace-title" label="VII · Rastreabilidade" title="Você sabe de onde vem cada conclusão.">
+        Cada valor pode ser conferido no documento que lhe deu origem.
       </SectionHead>
       <div className="trace-two-ways">
         <article>
           <h3>Da conclusão para a evidência</h3>
-          <p>Abra um lançamento e veja o documento, a página, o trecho, a cláusula, a norma, a fórmula, os parâmetros, o que cada parte disse, o que está pendente e a versão do método.</p>
+          <p>Abra um lançamento e veja o documento, o trecho, a cláusula, a fórmula e o que cada parte disse.</p>
         </article>
         <article>
           <h3>Da evidência para as conclusões</h3>
           <p>Abra um documento e veja todos os lançamentos que dependem dele. Se um documento cai, você sabe o que muda.</p>
         </article>
       </div>
-      <ul className="trace-kinds">
-        {TRACE_KINDS.map(([tone, name, text]) => (
-          <li key={tone}><span className={`evidence-tag tone-${tone}`}>{name}</span><span>{text}</span></li>
-        ))}
-      </ul>
-      <p className="trace-warning"><strong>Não confunda rastreabilidade com garantia de correção.</strong> Rastrear permite conferir; se o trecho citado não sustenta a conclusão, conteste. A Valinor mostra as fontes e os cálculos, não o raciocínio interno do modelo.</p>
+      <details className="lp-more">
+        <summary>Como ler as marcações de cada valor</summary>
+        <ul className="trace-kinds">
+          {TRACE_KINDS.map(([tone, name, text]) => (
+            <li key={tone}><span className={`evidence-tag tone-${tone}`}>{name}</span><span>{text}</span></li>
+          ))}
+        </ul>
+      </details>
+      <p className="trace-warning"><strong>Rastrear não garante que a conta está certa.</strong> Permite conferir: se o trecho citado não sustenta o valor, conteste. A Valinor mostra as fontes e os cálculos, não o raciocínio interno do modelo.</p>
     </section>
   )
 }
@@ -577,7 +655,7 @@ function Traceability() {
 function Guarantees() {
   return (
     <section className="lp-section" id="garantias" aria-labelledby="guarantees-title">
-      <SectionHead id="guarantees-title" label="VII · Garantias e limites" title="O que o procedimento garante, e o que ele não faz." />
+      <SectionHead id="guarantees-title" label="VIII · Garantias e limites" title="O que o procedimento garante, e o que ele não faz." />
       <ul className="legal-grid legal-three">
         {GUARANTEES.map(([title, text]) => (
           <li key={title}><span className="path-icon"><Scale size={20} /></span><strong>{title}</strong><p>{text}</p></li>
@@ -587,8 +665,11 @@ function Guarantees() {
         <article className="path-card">
           <span className="path-icon"><FileText size={22} /></span>
           <h3>O documento final</h3>
-          <p>Com acordo, termo de acordo. Sem acordo, encerramento com tudo o que aconteceu, para quem quiser seguir à Justiça:</p>
-          <ul className="record-list">{RECORD_CONTENTS.map((item) => <li key={item}><Check size={16} aria-hidden="true" />{item}</li>)}</ul>
+          <p>Com acordo, termo de acordo. Sem acordo, encerramento com tudo o que aconteceu, para quem quiser seguir à Justiça.</p>
+          <details className="lp-more">
+            <summary>O que o documento final reúne</summary>
+            <ul className="record-list">{RECORD_CONTENTS.map((item) => <li key={item}><Check size={16} aria-hidden="true" />{item}</li>)}</ul>
+          </details>
         </article>
         <article className="path-card">
           <span className="path-icon"><X size={22} /></span>
@@ -607,7 +688,7 @@ function Guarantees() {
 function Scope() {
   return (
     <section className="lp-section" id="escopo" aria-labelledby="scope-title">
-      <SectionHead id="scope-title" label="VIII · Casos cobertos" title="Fim de locação residencial, entre locador e locatário.">
+      <SectionHead id="scope-title" label="IX · Casos cobertos" title="Fim de locação residencial, entre locador e locatário.">
         Fora do escopo, o sistema se abstém e diz por quê, em vez de arriscar um palpite.
       </SectionHead>
       <div className="scope-compare">
@@ -627,7 +708,7 @@ function Scope() {
 function Costs() {
   return (
     <section className="lp-section" id="custos" aria-labelledby="costs-title">
-      <SectionHead id="costs-title" label="IX · Custos" title="Um preço por caso, conhecido antes de começar." />
+      <SectionHead id="costs-title" label="X · Custos" title="Um preço por caso, conhecido antes de começar." />
       <div className="costs">
         <p className="costs-price"><span>Preço do procedimento</span><b>{PRICE_PER_CASE == null ? 'Sob consulta no piloto' : brl(PRICE_PER_CASE * 100)}</b></p>
         <ul className="record-list">
@@ -636,7 +717,7 @@ function Costs() {
             'Manifestação por lançamento e histórico verificável.',
             'Sem custas judiciais e sem advogado obrigatório.'].map((item) => <li key={item}><Check size={16} aria-hidden="true" />{item}</li>)}
         </ul>
-        <p className="costs-note">No Juizado Especial, o primeiro grau não tem custas. Ali, a diferença de custo, quando existe, vem do tempo, do deslocamento e da organização, e depende do preço do procedimento. Use o simulador com os seus números.</p>
+        <p className="costs-note">No Juizado Especial, o primeiro grau não tem custas: ali, a diferença vem do tempo e do deslocamento. Use o simulador com os seus números.</p>
       </div>
     </section>
   )
@@ -645,7 +726,7 @@ function Costs() {
 function Faq() {
   return (
     <section className="lp-section" id="perguntas" aria-labelledby="faq-title">
-      <SectionHead id="faq-title" label="X · Perguntas frequentes" title="O que costumam perguntar antes de abrir um acerto." />
+      <SectionHead id="faq-title" label="XI · Perguntas frequentes" title="O que costumam perguntar antes de abrir um acerto." />
       <div className="faq">
         {FAQ.map(([question, answer]) => (
           <details key={question}>
@@ -658,7 +739,7 @@ function Faq() {
   )
 }
 
-function ClosingBand({ mailHref, onStart }) {
+function ClosingBand({ mailHref, onStart, onLead }) {
   return (
     <section className="closing-band" id="comecar" aria-labelledby="closing-title">
       <div>
@@ -668,6 +749,9 @@ function ClosingBand({ mailHref, onStart }) {
       <div className="pilot-actions">
         <button type="button" className="button gold" onClick={onStart}>
           <ArrowRight size={17} /> Abrir um acerto
+        </button>
+        <button type="button" className="button ghost-light" onClick={onLead}>
+          <Building2 size={17} aria-hidden="true" /> Sou imobiliária: testar o piloto
         </button>
         <a className="pilot-mail" href={mailHref}><Mail size={15} /> Dúvidas? Escreva para {PILOT_EMAIL}</a>
       </div>

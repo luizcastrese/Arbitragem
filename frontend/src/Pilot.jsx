@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Check, Circle, FileText, ListChecks, ThumbsUp, XCircle } from 'lucide-react'
+import { RENTAL_EXIT } from './shared.js'
 
 // Roteiro do que anexar para a revisional bancária: o que a IA e o cálculo
 // precisam para propor um acordo com números.
@@ -115,7 +116,9 @@ export function BatchContradictory({ caseData, roles, busy, run, request, actorH
       {sections.map((section) => (
         <div className="batch-row" key={section.party}>
           <span>
-            {section.party === 'claimant' ? 'Reclamante' : 'Reclamada'}:{' '}
+            {caseData.pathway?.matter_framework_id === RENTAL_EXIT
+              ? caseData[section.party]
+              : section.party === 'claimant' ? 'Reclamante' : 'Reclamada'}:{' '}
             {section.needsAck.length} sem ciência, {section.needsAnswer.length} sem resposta
           </span>
           <div>
@@ -135,14 +138,14 @@ export function BatchContradictory({ caseData, roles, busy, run, request, actorH
 }
 
 // Recusa da proposta: explica o que acontece depois antes de a parte decidir.
-export function RefuseProposal({ party, refused, disabled, onRefuse }) {
+export function RefuseProposal({ party, refused, disabled, onRefuse, rental = false }) {
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   if (refused) {
     return (
       <p className="consent-note refused-note">
         <XCircle size={14} aria-hidden="true" /> Você recusou esta proposta. Aguarde o gestor: ele abre uma
-        nova rodada de negociação ou segue para a decisão.
+        nova rodada de negociação {rental ? 'ou passa à proposta fundamentada da IA, que também não obriga ninguém.' : 'ou segue para a decisão.'}
       </p>
     )
   }
@@ -161,7 +164,10 @@ export function RefuseProposal({ party, refused, disabled, onRefuse }) {
         <li>Sua recusa (e o motivo, se você escrever) vira a sua posição na rodada.</li>
         <li>
           Quando as duas partes se manifestarem, a IA gestora decide: <strong>nova rodada</strong> de
-          negociação, se houver espaço, ou <strong>decisão</strong>, sem acordo.
+          negociação, se houver espaço, ou{' '}
+          {rental
+            ? <><strong>proposta fundamentada da IA</strong>, que só vale se as duas partes a aceitarem.</>
+            : <><strong>decisão</strong>, sem acordo.</>}
         </li>
       </ol>
       <label className="mini-field">

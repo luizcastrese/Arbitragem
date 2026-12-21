@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { CheckCircle2, Circle, CircleDot, ClipboardList } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { AlertTriangle, CheckCircle2, Circle, CircleDot, ClipboardList, RefreshCw, Upload } from 'lucide-react'
 import RentalMemory from './RentalMemory.jsx'
 
 // Jornada do acerto de saída. O estado de cada etapa vem dos dados do caso e
@@ -168,9 +168,27 @@ function ChecklistActions({ item, documents, onSubmit, busy }) {
   </form>
 }
 
-export function RentalChecklist({ caseData, view, roles, onSubmit, busy }) {
+// Envio do PDF direto no item do checklist: o arquivo entra no caso e já sai
+// vinculado ao item, sem passar pelo bloco genérico de documentos.
+function ChecklistUpload({ item, onUpload, busy }) {
+  const input = useRef(null)
+  return <label className={`checklist-upload ${busy ? 'disabled' : ''}`}>
+    <Upload size={15} aria-hidden="true" />
+    <span>Enviar PDF para “{item.label}”</span>
+    <input ref={input} type="file" accept="application/pdf" disabled={busy}
+      aria-label={`Enviar PDF e vincular a ${item.label}`}
+      onChange={event => {
+        const file = event.target.files?.[0]
+        if (file) onUpload(item, file).finally(() => { if (input.current) input.current.value = '' })
+      }} />
+  </label>
+}
+
+export function RentalChecklist({ caseData, view, roles, onSubmit, onUpload, busy, actingAs, setActingAs }) {
   if (!view) return null
   const canAct = roles.claimant || roles.respondent
+  // Documentos só entram enquanto o conjunto não foi travado.
+  const canUpload = canAct && onUpload && caseData.status === 'draft' && !caseData.manifest_locked
   const names = { claimant: caseData.claimant, respondent: caseData.respondent }
   return <section className="checklist-card" aria-labelledby="checklist-title">
     <header>
@@ -178,9 +196,16 @@ export function RentalChecklist({ caseData, view, roles, onSubmit, busy }) {
       <div>
         <span className="section-label">Checklist documental</span>
         <h3 id="checklist-title">O que costuma provar cada ponto do acerto</h3>
-        <p>O status vem de um vínculo expresso, da resposta da outra parte e das marcações de cada um. O nome do arquivo nunca basta: apresentado não quer dizer suficiente.</p>
+        <p>Envie o PDF no próprio item: ele entra no caso já vinculado. O status vem desse vínculo, da resposta da outra parte e das marcações de cada um; apresentado não quer dizer suficiente.</p>
       </div>
     </header>
+    {/* Com os dois papéis, é preciso dizer em nome de quem se envia e se marca. */}
+    {canAct && roles.claimant && roles.respondent && setActingAs && view.statements_open && <label className="acting-as">Enviar e marcar como
+      <select value={actingAs || ''} onChange={e => setActingAs(e.target.value)}>
+        <option value="claimant">{names.claimant}</option>
+        <option value="respondent">{names.respondent}</option>
+      </select>
+    </label>}
     <ul className="checklist">
       {view.checklist.map(item => <li key={item.key}>
         <div className="checklist-head">
@@ -190,14 +215,17 @@ export function RentalChecklist({ caseData, view, roles, onSubmit, busy }) {
         <p>{item.purpose}</p>
         {!!item.documents.length && <p className="checklist-docs">{item.documents.map(d => `${d.id} · ${d.name} (${names[d.submitted_by]})`).join('; ')}</p>}
         {item.note && <p className="checklist-note">“{item.note}”</p>}
+        {canUpload && view.statements_open && <ChecklistUpload item={item} onUpload={onUpload} busy={busy} />}
         {canAct && view.statements_open && <ChecklistActions item={item} documents={caseData.documents || []} onSubmit={onSubmit} busy={busy} />}
       </li>)}
     </ul>
   </section>
 }
 
-export default function RentalCase({ caseData, roles, request, run, actorHeaders = () => ({}), busy }) {
+export default function RentalCase({ caseData, roles, request, run, actorHeaders = () => ({}), busy, children }) {
   const [view, setView] = useState(null)
+  const [viewError, setViewError] = useState('')
+  const [reload, setReload] = useState(0)
   const [actingAs, setActingAs] = useState(roles.claimant ? 'claimant' : roles.respondent ? 'respondent' : null)
   const count = caseData?.rental_statements?.length || 0
   const docs = (caseData?.documents || []).map(d => d.id + d.response_status).join()
@@ -208,21 +236,75 @@ export default function RentalCase({ caseData, roles, request, run, actorHeaders
   useEffect(() => {
     if (!caseData?.id || !request) return
     let alive = true
-    request(`/cases/${caseData.id}/rental/dispute`).then(data => { if (alive) setView(data) }).catch(() => {})
+    request(`/cases/${caseData.id}/rental/dispute`)
+      .then(data => { if (alive) { setView(data); setViewError('') } })
+      // Sem a visão consolidada, checklist e manifestações somem da tela:
+      // avisar em vez de falhar em silêncio.
+      .catch(err => { if (alive) setViewError(err?.message || 'Erro inesperado') })
     return () => { alive = false }
-  }, [caseData?.id, count, docs, caseData?.manifest_locked, stage])
+  }, [caseData?.id, count, docs, caseData?.manifest_locked, stage, reload])
+
+  // Com os dois papéis, a parte escolhida em "Manifestar como" fala.
+  function speaker() {
+    return roles.claimant && roles.respondent ? actingAs : (roles.claimant ? 'claimant' : 'respondent')
+  }
 
   async function submit(body) {
     const result = await run('Registrando...', () => request(`/cases/${caseData.id}/rental/statements`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', ...actorHeaders() }, body: JSON.stringify(roles.claimant && roles.respondent ? { ...body, party: actingAs } : body)
     }))
-    if (result) setView(result)
+    if (result) { setView(result); setViewError('') }
     return Boolean(result)
   }
 
+  async function uploadToItem(item, file) {
+    const party = speaker()
+    const result = await run(`Enviando o PDF e vinculando a “${item.label}”...`, async () => {
+      const form = new FormData()
+      form.append('file', file)
+      form.append('submitted_by', party)
+      form.append('material_type', 'evidence')
+      form.append('purpose', item.label)
+      const uploaded = await request(`/cases/${caseData.id}/documents/pdf`, {
+        method: 'POST', headers: actorHeaders(caseData.id, party), body: form
+      })
+      const documentId = uploaded?.document?.id
+      if (!documentId) throw new Error('O PDF foi recebido, mas o vínculo não pôde ser feito. Vincule pelo menu “Registrar…” do item.')
+      try {
+        return await request(`/cases/${caseData.id}/rental/statements`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', ...actorHeaders() },
+          body: JSON.stringify({
+            target: 'checklist', item: item.key, stance: 'vincula', document_id: documentId, text: '',
+            ...(roles.claimant && roles.respondent ? { party } : {})
+          })
+        })
+      } catch (err) {
+        throw new Error(`O PDF entrou no caso como ${documentId}, mas não foi vinculado a “${item.label}”: ${err.message}. Vincule pelo menu “Registrar…” do item.`)
+      }
+    })
+    if (result) { setView(result); setViewError('') }
+    return Boolean(result)
+  }
+
+  const hasMemory = Boolean(caseData?.locked_manifest?.rental_memory)
+  const memory = <RentalMemory key="memory" caseData={caseData} roles={roles} view={view} onSubmit={submit} busy={busy} actingAs={actingAs} setActingAs={setActingAs} />
+  const checklist = <RentalChecklist key="checklist" caseData={caseData} view={view} roles={roles} onSubmit={submit} onUpload={uploadToItem} busy={busy}
+    actingAs={actingAs} setActingAs={setActingAs} />
+
   return <>
     <RentalJourney caseData={caseData} view={view} roles={roles} />
-    <RentalMemory caseData={caseData} roles={roles} view={view} onSubmit={submit} busy={busy} actingAs={actingAs} setActingAs={setActingAs} />
-    <RentalChecklist caseData={caseData} view={view} roles={roles} onSubmit={submit} busy={busy} />
+    {viewError && <div className="rental-view-error" role="alert">
+      <AlertTriangle size={18} aria-hidden="true" />
+      <div>
+        <strong>Não foi possível carregar o checklist e a conta do acerto.</strong>
+        <span>{viewError}. O resto do caso continua disponível; tente de novo em instantes.</span>
+      </div>
+      <button type="button" className="button secondary compact" onClick={() => setReload(n => n + 1)}>
+        <RefreshCw size={15} aria-hidden="true" /> Tentar de novo
+      </button>
+    </div>}
+    {children}
+    {/* Antes do cálculo, o que importa é completar o checklist; depois, a conta vem primeiro. */}
+    {hasMemory ? [memory, checklist] : [checklist, memory]}
   </>
 }

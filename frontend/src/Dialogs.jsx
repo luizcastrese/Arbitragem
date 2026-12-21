@@ -30,15 +30,15 @@ export function LeadDialog({ onClose, onSubmit, pending, error, sent, onOpenPriv
           </div>
         ) : (
           <form className="dialog-body" onSubmit={onSubmit}>
-            <span className="section-label">Piloto do acerto de locação</span>
-            <h2 id="lead-title">Quer acompanhar o piloto?</h2>
+            <span className="section-label">Piloto para imobiliárias</span>
+            <h2 id="lead-title">Teste o piloto na sua carteira</h2>
             <p>Conte quem é você e quantos acertos de saída de locação acompanha por mês. Retornamos por e-mail.</p>
             <label className="mini-field">
               <span>Seu nome</span>
               <input name="name" required minLength="2" maxLength="120" autoComplete="name" />
             </label>
             <label className="mini-field">
-              <span>Empresa ou escritório</span>
+              <span>Imobiliária, empresa ou escritório</span>
               <input name="company" required minLength="2" maxLength="160" autoComplete="organization" />
             </label>
             <label className="mini-field">
@@ -46,8 +46,8 @@ export function LeadDialog({ onClose, onSubmit, pending, error, sent, onOpenPriv
               <input name="email" type="email" required autoComplete="email" placeholder="voce@empresa.com" />
             </label>
             <label className="mini-field">
-              <span>Processos por mês</span>
-              <input name="monthly_volume" type="number" min="0" max="10000000" required inputMode="numeric" placeholder="Ex.: 300" />
+              <span>Acertos de saída por mês</span>
+              <input name="monthly_volume" type="number" min="0" max="10000000" required inputMode="numeric" placeholder="Ex.: 20" />
             </label>
             {/* Campo-isca contra robôs: invisível e fora da ordem de tabulação. */}
             <input className="hp-field" name="website" tabIndex="-1" autoComplete="off" aria-hidden="true" />
@@ -91,7 +91,7 @@ export function InviteDialog({ onClose, onLogin, onRegister, hasToken }) {
                 ? 'Aceite o convite no aviso que aparece no topo da página.'
                 : 'Abra de novo o link que veio no e-mail; ele vincula o caso à sua conta.'}
             </li>
-            <li>Leia os termos e responda no seu papel (reclamante ou reclamada).</li>
+            <li>Leia os termos e aceite participar. O seu papel no caso aparece na tela do caso.</li>
           </ol>
           <div className="dialog-actions">
             <button type="button" className="button ghost" onClick={onRegister}>
