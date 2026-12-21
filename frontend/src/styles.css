@@ -246,6 +246,7 @@ h1, h2, h3, p { margin-top: 0; }
 .invite-banner div { display: grid; gap: 3px; }
 .invite-banner strong { font-size: 14px; }
 .invite-banner span { color: var(--muted); font-size: 12.5px; }
+.invite-banner div.invite-banner-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 
 .workspace {
   display: grid;
@@ -725,6 +726,12 @@ input:focus, textarea:focus, select:focus { background: white; border-color: #0e
   color: #2c382f;
 }
 .document-read-error { color: var(--danger); font-size: 12.5px; margin: 8px 0 0; }
+.invite-share { display: grid; gap: 8px; margin-top: 4px; }
+.invite-share-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.invite-share-actions .button { flex: 1 1 180px; justify-content: center; }
+.button.whatsapp { color: #fff; background: #1f7a4c; border-color: #1f7a4c; text-decoration: none; }
+.button.whatsapp:hover { background: #17633d; }
+.invite-share-note { color: #4f5d53; font-size: 12px; line-height: 1.45; }
 .invite-notice { display: block; margin-top: 8px; color: var(--green-800); font-size: 12px; line-height: 1.45; }
 .pending-invite {
   display: flex;
@@ -965,6 +972,8 @@ pre { max-height: 430px; overflow: auto; margin: 0; padding: 15px; color: #dce8d
   .auth-switch { position: static; justify-self: start; }
   .invite-banner { grid-template-columns: auto 1fr; }
   .invite-banner .button { grid-column: 1 / -1; }
+  .invite-banner div.invite-banner-actions { grid-column: 1 / -1; justify-content: stretch; }
+  .invite-banner-actions .button { flex: 1 1 auto; }
   .party-response-grid .full { grid-column: auto; }
   .submission-context .full { grid-column: auto; }
   .field.full, .form-actions { grid-column: auto; }
@@ -1434,6 +1443,15 @@ a.button { text-decoration: none; }
 .checklist-upload:hover, .checklist-upload:focus-within { background: #fdfbf5; outline: 2px solid var(--green-700); outline-offset: 1px; }
 .checklist-upload.disabled { opacity: .55; cursor: not-allowed; }
 .checklist-upload input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
+.checklist-upload-form { display: grid; gap: 7px; justify-items: start; }
+.checklist-upload-form .checklist-caption { width: 100%; min-height: 40px; font-size: 14px; }
+.checklist-upload-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.checklist-caption-hint { color: #6b5a2e; font-size: 12px; }
+.checklist-upload-notice { display: flex; align-items: flex-start; gap: 5px; font-size: 12px; line-height: 1.45; color: var(--green-800); }
+.checklist-upload-notice.warning { color: #7a4f00; }
+.text-source { font-style: normal; font-size: 12px; }
+.text-source.warning { color: #7a4f00; font-weight: 700; }
+.text-source.info { color: var(--green-700); }
 .rental-view-error { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-start; padding: 14px 16px; border: 1px solid #eeddb7; border-radius: 14px; background: var(--warning-bg); color: #73500d; font-size: 14px; line-height: 1.5; }
 .rental-view-error > svg { flex: none; margin-top: 2px; }
 .rental-view-error > div { display: grid; gap: 2px; flex: 1 1 220px; }
@@ -1458,3 +1476,18 @@ a.button { text-decoration: none; }
 }
 .auth-callout.rental-note { display: grid; gap: 6px; }
 .auth-callout.rental-note p { margin: 0; }
+
+/* Proposta revisada depois das contestações (locação) */
+.rental-revision { display: grid; gap: 10px; margin: 4px 0 6px; }
+.rental-revision-notice { display: flex; gap: 9px; align-items: flex-start; padding: 11px 13px; border: 1px solid #ead3a0; border-radius: 12px; background: #fff8e9; color: #5b4310; }
+.rental-revision-notice p { margin: 0; font-size: 14px; line-height: 1.5; }
+.rental-revision-notice svg { flex: none; margin-top: 2px; }
+.rental-revision-current { margin: 0; font-size: 14px; line-height: 1.5; color: var(--green-800); }
+.rental-revision-offer { display: grid; gap: 7px; padding: 12px 14px; border: 1px dashed var(--green-700); border-radius: 12px; background: white; }
+.rental-revision-offer p { margin: 0; font-size: 14px; line-height: 1.5; }
+.rental-revision-offer small { color: #4f5d53; font-size: 12px; }
+.rental-revision-offer .button { justify-self: start; }
+@media (max-width: 780px) {
+  .rental-revision-offer .button { justify-self: stretch; }
+}
+.evidence-caption { font-style: italic; }

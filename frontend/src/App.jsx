@@ -72,7 +72,17 @@ export default function App() {
   const [showLead, setShowLead] = useState(false)
   const [leadSent, setLeadSent] = useState(false)
   const [leadError, setLeadError] = useState('')
-  const [inviteToken] = useState(() => new URLSearchParams(window.location.search).get('invite') || '')
+  // O convite sobrevive à ida e volta da confirmação de e-mail, que abre o
+  // app por outro link: o token fica guardado até ser aceito.
+  const [inviteToken, setInviteToken] = useState(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('invite') || ''
+    try {
+      if (fromUrl) window.localStorage.setItem('valinor.invite', fromUrl)
+      return fromUrl || window.localStorage.getItem('valinor.invite') || ''
+    } catch {
+      return fromUrl
+    }
+  })
   const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.search).get('reset') || '')
   const [terms, setTerms] = useState(null)
   const [privacy, setPrivacy] = useState(null)
@@ -298,12 +308,30 @@ export default function App() {
   }
 
   async function acceptPendingInvite() {
-    await run('Vinculando o convite à sua conta...', () => request('/invitations/accept', {
+    const accepted = await run('Vinculando o convite à sua conta...', () => request('/invitations/accept', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: inviteToken })
     }), { key: 'accept-invite' })
-    window.history.replaceState({}, '', window.location.pathname)
+    // Sem e-mail confirmado o aceite é recusado e o convite continua guardado.
+    if (!accepted) return
+    clearInvite()
+    if (accepted.case_id) await loadCases(accepted.case_id)
+  }
+
+  // Convite vencido, revogado ou já usado: quem recebeu pode descartá-lo, para
+  // o aviso não voltar a cada visita.
+  function clearInvite() {
+    try { window.localStorage.removeItem('valinor.invite') } catch { /* sem armazenamento local */ }
+    setInviteToken('')
+    // Tira só o convite da URL: outro parâmetro (confirmação de e-mail, caso)
+    // pode ainda não ter sido lido.
+    const params = new URLSearchParams(window.location.search)
+    if (params.has('invite')) {
+      params.delete('invite')
+      const query = params.toString()
+      window.history.replaceState({}, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`)
+    }
   }
 
   async function loadCase(caseId) {
@@ -572,14 +600,17 @@ export default function App() {
     form.append('submitted_by', documentParty)
     form.append('material_type', materialType)
     form.append('purpose', documentPurpose)
-    await run('Lendo e registrando o PDF...', () => request(
-      `/cases/${caseData.id}/documents/pdf`,
+    const data = await run('Lendo e registrando o arquivo...', () => request(
+      `/cases/${caseData.id}/documents/file`,
       {
         method: 'POST',
         headers: actorHeaders(caseData.id, documentParty),
         body: form
       }
     ))
+    // Sem texto legível o arquivo entra, mas a Valinor não sabe o que ele
+    // mostra: o aviso precisa aparecer, não sumir num "Pronto".
+    if (data?.warning) setStatus(`${data.document?.id || 'Arquivo'} registrado. ${data.warning}`)
     event.target.value = ''
   }
 
@@ -808,13 +839,20 @@ export default function App() {
             <Mail size={20} />
             <div>
               <strong>Você recebeu um convite para participar de um caso</strong>
-              <span>{user ? 'Vincule o caso à sua conta para acessar o papel que foi atribuído.' : 'Entre ou crie sua conta com o mesmo e-mail usado no convite.'}</span>
+              <span>{!user
+                ? 'Entre ou crie sua conta com o mesmo e-mail usado no convite.'
+                : user.email_verified === false
+                  ? `Antes, confirme o e-mail ${user.email} pelo link que enviamos. Depois, volte aqui e aceite o convite: ele fica guardado neste navegador.`
+                  : 'Vincule o caso à sua conta para acessar o papel que foi atribuído.'}</span>
             </div>
-            {user ? (
-              <button type="button" className="button primary" onClick={acceptPendingInvite} disabled={isPending('accept-invite')}>Aceitar convite</button>
-            ) : (
-              <button type="button" className="button primary" onClick={() => openAuth('login')}>Entrar para aceitar</button>
-            )}
+            <div className="invite-banner-actions">
+              {user ? (
+                <button type="button" className="button primary" onClick={acceptPendingInvite} disabled={isPending('accept-invite')}>Aceitar convite</button>
+              ) : (
+                <button type="button" className="button primary" onClick={() => openAuth('login')}>Entrar para aceitar</button>
+              )}
+              <button type="button" className="button ghost" onClick={clearInvite} disabled={isPending('accept-invite')}>Descartar convite</button>
+            </div>
           </div>
         )}
 

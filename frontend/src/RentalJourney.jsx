@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Circle, CircleDot, ClipboardList, RefreshCw, Upload } from 'lucide-react'
-import RentalMemory from './RentalMemory.jsx'
+import RentalMemory, { brl } from './RentalMemory.jsx'
 
 // Jornada do acerto de saída. O estado de cada etapa vem dos dados do caso e
 // da visão consolidada do backend; nada é marcado como feito só pela interface.
@@ -168,20 +168,70 @@ function ChecklistActions({ item, documents, onSubmit, busy }) {
   </form>
 }
 
-// Envio do PDF direto no item do checklist: o arquivo entra no caso e já sai
-// vinculado ao item, sem passar pelo bloco genérico de documentos.
+// Envio direto no item do checklist: PDF, foto (JPG ou PNG) ou PDF
+// escaneado. O arquivo entra no caso já vinculado ao item. A legenda é o que
+// a Valinor lê de uma foto: ela não interpreta imagens.
+export const UPLOAD_ACCEPT = 'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png'
+const CAPTION_MAX = 280
+
 function ChecklistUpload({ item, onUpload, busy }) {
   const input = useRef(null)
-  return <label className={`checklist-upload ${busy ? 'disabled' : ''}`}>
-    <Upload size={15} aria-hidden="true" />
-    <span>Enviar PDF para “{item.label}”</span>
-    <input ref={input} type="file" accept="application/pdf" disabled={busy}
-      aria-label={`Enviar PDF e vincular a ${item.label}`}
-      onChange={event => {
-        const file = event.target.files?.[0]
-        if (file) onUpload(item, file).finally(() => { if (input.current) input.current.value = '' })
-      }} />
-  </label>
+  const [file, setFile] = useState(null)
+  const [caption, setCaption] = useState('')
+  const [notice, setNotice] = useState(null)
+  const image = file && /^image\//.test(file.type || '') || /\.(jpe?g|png)$/i.test(file?.name || '')
+
+  function reset() {
+    setFile(null)
+    setCaption('')
+    if (input.current) input.current.value = ''
+  }
+
+  async function send(event) {
+    event.preventDefault()
+    if (!file) return
+    const result = await onUpload(item, file, caption.trim())
+    if (result?.ok || result?.uploaded) {
+      const text = [result.ok ? '' : result.message, result.warning || (result.ok ? result.message : '')].filter(Boolean).join(' ')
+      setNotice({ tone: result.warning || !result.ok ? 'warning' : 'ok', text })
+      reset()
+    }
+  }
+
+  return <form className="checklist-upload-form" onSubmit={send}>
+    <label className={`checklist-upload ${busy ? 'disabled' : ''}`}>
+      <Upload size={15} aria-hidden="true" />
+      <span>{file ? file.name : `Enviar PDF ou foto para “${item.label}”`}</span>
+      <input ref={input} type="file" accept={UPLOAD_ACCEPT} disabled={busy}
+        aria-label={`Enviar PDF ou foto e vincular a ${item.label}`}
+        onChange={event => { setNotice(null); setFile(event.target.files?.[0] || null) }} />
+    </label>
+    {file && <>
+      <input className="checklist-caption" value={caption} maxLength={CAPTION_MAX}
+        aria-label="Legenda curta (opcional)"
+        placeholder={image ? 'Legenda: o que a foto mostra (ex.: box do banheiro trincado)' : 'Legenda curta (opcional)'}
+        onChange={event => setCaption(event.target.value)} />
+      {image && !caption.trim() && <small className="checklist-caption-hint">Sem legenda, a Valinor só lê o texto que aparecer na foto.</small>}
+      <div className="checklist-upload-actions">
+        <button className="button secondary compact" disabled={busy}>Enviar e vincular</button>
+        <button type="button" className="button ghost compact" onClick={reset} disabled={busy}>Cancelar</button>
+      </div>
+    </>}
+    {notice && <small className={`checklist-upload-notice ${notice.tone}`} role="status">
+      {notice.tone === 'warning' && <AlertTriangle size={14} aria-hidden="true" />} {notice.text}
+    </small>}
+  </form>
+}
+
+// Como o texto de cada documento foi lido. Sem texto legível, a Valinor não
+// sabe o que o arquivo mostra: o aviso fica visível para as duas partes.
+export function textSourceNote(document) {
+  switch (document?.text_source) {
+    case 'ocr': return { tone: 'info', label: 'texto lido por OCR' }
+    case 'legenda': return { tone: 'warning', label: 'sem texto legível: vale só a legenda' }
+    case 'sem_texto': return { tone: 'warning', label: 'sem texto legível' }
+    default: return null
+  }
 }
 
 export function RentalChecklist({ caseData, view, roles, onSubmit, onUpload, busy, actingAs, setActingAs }) {
@@ -190,13 +240,14 @@ export function RentalChecklist({ caseData, view, roles, onSubmit, onUpload, bus
   // Documentos só entram enquanto o conjunto não foi travado.
   const canUpload = canAct && onUpload && caseData.status === 'draft' && !caseData.manifest_locked
   const names = { claimant: caseData.claimant, respondent: caseData.respondent }
+  const byId = Object.fromEntries((caseData.documents || []).map(d => [d.id, d]))
   return <section className="checklist-card" aria-labelledby="checklist-title">
     <header>
       <span className="action-icon"><ClipboardList size={20} /></span>
       <div>
         <span className="section-label">Checklist documental</span>
         <h3 id="checklist-title">O que costuma provar cada ponto do acerto</h3>
-        <p>Envie o PDF no próprio item: ele entra no caso já vinculado. O status vem desse vínculo, da resposta da outra parte e das marcações de cada um; apresentado não quer dizer suficiente.</p>
+        <p>Envie o PDF ou a foto no próprio item: o arquivo entra no caso já vinculado. Em foto, escreva uma legenda curta: a Valinor não interpreta imagens. O status vem do vínculo, da resposta da outra parte e das marcações de cada um; apresentado não quer dizer suficiente.</p>
       </div>
     </header>
     {/* Com os dois papéis, é preciso dizer em nome de quem se envia e se marca. */}
@@ -213,7 +264,12 @@ export function RentalChecklist({ caseData, view, roles, onSubmit, onUpload, bus
           <span className={`evidence-tag tone-${CHECK_TONE[item.status]}`}>{item.status_label}</span>
         </div>
         <p>{item.purpose}</p>
-        {!!item.documents.length && <p className="checklist-docs">{item.documents.map(d => `${d.id} · ${d.name} (${names[d.submitted_by]})`).join('; ')}</p>}
+        {!!item.documents.length && <p className="checklist-docs">{item.documents.map((d, index) => {
+          const note = textSourceNote(byId[d.id])
+          return <span key={d.id}>{index > 0 && '; '}{d.id} · {d.name} ({names[d.submitted_by]})
+            {byId[d.id]?.caption && <> · “{byId[d.id].caption}”</>}
+            {note && <em className={`text-source ${note.tone}`}> · {note.label}</em>}</span>
+        })}</p>}
         {item.note && <p className="checklist-note">“{item.note}”</p>}
         {canUpload && view.statements_open && <ChecklistUpload item={item} onUpload={onUpload} busy={busy} />}
         {canAct && view.statements_open && <ChecklistActions item={item} documents={caseData.documents || []} onSubmit={onSubmit} busy={busy} />}
@@ -257,19 +313,21 @@ export default function RentalCase({ caseData, roles, request, run, actorHeaders
     return Boolean(result)
   }
 
-  async function uploadToItem(item, file) {
+  async function uploadToItem(item, file, caption = '') {
     const party = speaker()
-    const result = await run(`Enviando o PDF e vinculando a “${item.label}”...`, async () => {
+    let uploaded = null
+    const result = await run(`Enviando o arquivo e vinculando a “${item.label}”...`, async () => {
       const form = new FormData()
       form.append('file', file)
       form.append('submitted_by', party)
       form.append('material_type', 'evidence')
       form.append('purpose', item.label)
-      const uploaded = await request(`/cases/${caseData.id}/documents/pdf`, {
+      form.append('caption', caption)
+      uploaded = await request(`/cases/${caseData.id}/documents/file`, {
         method: 'POST', headers: actorHeaders(caseData.id, party), body: form
       })
       const documentId = uploaded?.document?.id
-      if (!documentId) throw new Error('O PDF foi recebido, mas o vínculo não pôde ser feito. Vincule pelo menu “Registrar…” do item.')
+      if (!documentId) throw new Error('O arquivo foi recebido, mas o vínculo não pôde ser feito. Vincule pelo menu “Registrar…” do item.')
       try {
         return await request(`/cases/${caseData.id}/rental/statements`, {
           method: 'POST', headers: { 'Content-Type': 'application/json', ...actorHeaders() },
@@ -279,11 +337,21 @@ export default function RentalCase({ caseData, roles, request, run, actorHeaders
           })
         })
       } catch (err) {
-        throw new Error(`O PDF entrou no caso como ${documentId}, mas não foi vinculado a “${item.label}”: ${err.message}. Vincule pelo menu “Registrar…” do item.`)
+        throw new Error(`O arquivo entrou no caso como ${documentId}, mas não foi vinculado a “${item.label}”: ${err.message}. Vincule pelo menu “Registrar…” do item.`)
       }
     })
     if (result) { setView(result); setViewError('') }
-    return Boolean(result)
+    // Se o arquivo entrou mas o vínculo falhou, ele não pode ser reenviado:
+    // viraria um segundo documento. O aviso de texto ilegível vale de todo jeito.
+    const documentId = uploaded?.document?.id
+    return {
+      ok: Boolean(result),
+      uploaded: Boolean(documentId),
+      warning: uploaded?.warning || null,
+      message: result
+        ? `${documentId} vinculado. ${uploaded?.text_source_label || ''}.`
+        : documentId ? `${documentId} entrou no caso sem vínculo: use “Registrar…” → Vincular documento.` : ''
+    }
   }
 
   const hasMemory = Boolean(caseData?.locked_manifest?.rental_memory)
@@ -307,4 +375,80 @@ export default function RentalCase({ caseData, roles, request, run, actorHeaders
     {/* Antes do cálculo, o que importa é completar o checklist; depois, a conta vem primeiro. */}
     {hasMemory ? [memory, checklist] : [checklist, memory]}
   </>
+}
+
+// Depois das contestações: a memória travada não se recalcula sozinha. Uma das
+// partes pode pedir a proposta revisada, que tira do saldo os lançamentos
+// contestados e mantém os demais valores da memória. O acordo continua
+// exigindo o aceite das duas partes.
+export function RentalRevision({ caseData, roles, request, run, actorHeaders = () => ({}), busy }) {
+  const [view, setView] = useState(null)
+  const rounds = caseData?.conciliation_rounds || []
+  const latest = rounds[rounds.length - 1] || {}
+  const count = caseData?.rental_statements?.length || 0
+  useEffect(() => {
+    if (!caseData?.id || !request) return
+    let alive = true
+    request(`/cases/${caseData.id}/rental/dispute`).then(data => { if (alive) setView(data) }).catch(() => {})
+    return () => { alive = false }
+  }, [caseData?.id, count, rounds.length])
+
+  const scenarios = view?.scenarios || []
+  const single = scenarios.length === 1 ? scenarios[0] : null
+  const contested = (single?.lines || []).filter(l => l.position === 'contestado' && l.impact_if_removed !== null && l.impact_if_removed !== undefined)
+  const revisedNet = single && single.net !== null && single.net !== undefined
+    ? contested.reduce((total, line) => total + BigInt(line.impact_if_removed), BigInt(single.net))
+    : null
+  const excluded = new Set((latest.rental_revision?.excluded_lines || []).map(l => l.id))
+  const alreadyOnTable = latest.kind === 'rental_revision'
+    && excluded.size === contested.length && contested.every(l => excluded.has(l.id))
+  const party = roles.claimant ? 'claimant' : roles.respondent ? 'respondent' : null
+  const names = { claimant: caseData.claimant, respondent: caseData.respondent }
+  const tenant = Object.entries(single?.roles || {}).find(([, role]) => role === 'locatário')?.[0]
+  const landlord = tenant ? other(tenant) : null
+
+  function sentence(net) {
+    if (net === null) return 'saldo em aberto'
+    if (net === 0n) return 'ninguém paga nada'
+    if (!tenant) return brl(net < 0n ? -net : net)
+    const [payer, payee] = net > 0n ? [landlord, tenant] : [tenant, landlord]
+    return `${names[payer]} paga ${brl(net < 0n ? -net : net)} a ${names[payee]}`
+  }
+
+  async function issue() {
+    await run('Emitindo a proposta revisada...', () => request(`/cases/${caseData.id}/rental/revised-proposal`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...actorHeaders(caseData.id, party) },
+      body: JSON.stringify({ party })
+    }))
+  }
+
+  return <div className="rental-revision">
+    <div className="rental-revision-notice">
+      <AlertTriangle size={17} aria-hidden="true" />
+      <p><strong>Contestar não recalcula a conta.</strong> A memória de cálculo fica travada: concordâncias e
+        contestações ficam registradas, mas o valor da proposta só muda com uma proposta revisada.</p>
+    </div>
+    {latest.kind === 'rental_revision' && <p className="rental-revision-current">
+      Na mesa: proposta revisada pedida por {names[latest.rental_revision?.requested_by] || 'uma das partes'},
+      sem {latest.rental_revision?.excluded_lines?.map(l => `${l.label} · ${l.id}`).join(', ')}.
+      Os itens tirados ficam fora do acordo: ninguém renuncia a eles nem os reconhece.
+    </p>}
+    {scenarios.length > 1 && contested.length === 0 && (scenarios.some(s => s.lines.some(l => l.position === 'contestado'))) && <p className="muted-note">
+      A conta tem cenários alternativos, então não há proposta revisada automática. As contestações seguem para a negociação ou para a proposta fundamentada.
+    </p>}
+    {single && contested.length > 0 && !alreadyOnTable && party && <div className="rental-revision-offer">
+      <p>
+        {contested.length === 1 ? 'Um lançamento está contestado' : `${contested.length} lançamentos estão contestados`}:{' '}
+        {contested.map(l => `${l.label} · ${l.id} (${l.display})`).join('; ')}.
+      </p>
+      <p>
+        Sem eles, {sentence(revisedNet)}{single.net !== null ? ` (na memória: ${sentence(BigInt(single.net))})` : ''}.
+      </p>
+      <button type="button" className="button secondary" disabled={busy || single.net === null} onClick={issue}>
+        <RefreshCw size={16} aria-hidden="true" /> Emitir proposta revisada sem os itens contestados
+      </button>
+      <small>Ela vira uma nova rodada. Nada muda até as duas partes aceitarem a mesma proposta.</small>
+    </div>}
+  </div>
 }

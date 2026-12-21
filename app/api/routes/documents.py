@@ -10,6 +10,7 @@ from typing import Dict
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.api import context as ctx
@@ -47,7 +48,7 @@ from app.db.repository import (
 from app.db.session import get_db
 from app.documents.chunker import chunk_text
 from app.documents.embeddings import build_embedding
-from app.documents.pdf_parser import extract_text_from_pdf_bytes
+from app.documents.reader import OCR_MAX_PAGES, PDF, UnreadableFile, media_type_of, read_upload
 from app.documents.storage import StorageError, get_document_storage
 from app.schemas import AddDocumentRequest, EvidenceActionRequest
 
@@ -65,6 +66,8 @@ def _process_document(
     original_bytes: bytes | None = None,
     original_filename: str | None = None,
     original_media_type: str | None = None,
+    text_source: str | None = None,
+    caption: str | None = None,
 ) -> Dict:
     if case.manifest_locked:
         raise HTTPException(
@@ -104,6 +107,8 @@ def _process_document(
         original_bytes=original_bytes,
         original_filename=original_filename,
         original_media_type=original_media_type,
+        text_source=text_source,
+        caption=caption,
     )
     counterparty = "respondent" if submitted_by == "claimant" else "claimant"
     create_notification(
@@ -140,19 +145,28 @@ def add_text_document(
     return {"message": "Documento adicionado", "document": document}
 
 
-@router.post("/cases/{case_id}/documents/pdf", status_code=201)
-async def upload_pdf(
+TEXT_SOURCE_LABELS = {
+    "texto": "Texto lido do PDF",
+    "ocr": "Texto lido por OCR",
+    "legenda": "Sem texto legível: vale só a legenda de quem enviou",
+    "sem_texto": "Sem texto legível",
+}
+
+
+async def _upload(
+    db: Session,
     case_id: str,
-    file: UploadFile = File(...),
-    submitted_by: str = Form(...),
-    material_type: str = Form("evidence"),
-    purpose: str = Form(""),
-    x_actor_token: str = Header(default=""),
-    db: Session = Depends(get_db),
-):
+    file: UploadFile,
+    submitted_by: str,
+    material_type: str,
+    purpose: str,
+    caption: str,
+    x_actor_token: str,
+    only_pdf: bool = False,
+) -> Dict:
     case = _case_or_404(db, case_id)
-    filename = file.filename or "documento.pdf"
-    if not filename.lower().endswith(".pdf"):
+    filename = file.filename or ("documento.pdf" if only_pdf else "arquivo")
+    if only_pdf and not filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Apenas PDFs são aceitos")
     if submitted_by not in {"claimant", "respondent"}:
         raise HTTPException(status_code=422, detail="Parte apresentadora inválida")
@@ -163,34 +177,105 @@ async def upload_pdf(
 
     file_bytes = await file.read(ctx.settings.max_upload_bytes + 1)
     if len(file_bytes) > ctx.settings.max_upload_bytes:
-        raise HTTPException(status_code=413, detail="PDF excede o limite configurado")
+        raise HTTPException(status_code=413, detail="Arquivo excede o limite configurado")
 
     try:
-        extracted_text = extract_text_from_pdf_bytes(file_bytes)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Falha ao ler PDF: {type(exc).__name__}",
-        ) from exc
+        if only_pdf and media_type_of(filename, file_bytes) != PDF:
+            raise UnreadableFile("Apenas PDFs são aceitos")
+        # OCR leva segundos: fora do laço de eventos.
+        reading = await run_in_threadpool(read_upload, filename, file_bytes, caption)
+    except UnreadableFile as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    # O OCR leva segundos: o caso pode ter sido travado ou encerrado nesse
+    # meio tempo. Relê antes de gravar.
+    db.expire_all()
+    case = _case_or_404(db, case_id)
+    _assert_procedure_open(case)
     document = _process_document(
         db,
         case,
         filename,
-        extracted_text,
+        reading.content,
         submitted_by,
         material_type,
         purpose,
         original_bytes=file_bytes,
         original_filename=filename,
-        original_media_type="application/pdf",
+        original_media_type=reading.media_type,
+        text_source=reading.text_source,
+        caption=" ".join((caption or "").split()) or None,
     )
     _reopen_submission_if_ready(db, case_id, submitted_by)
+    legible = reading.text_source in ("texto", "ocr")
+    warning = None if legible else (
+        "Não encontramos texto legível neste arquivo. A Valinor não interpreta "
+        "imagens: escreva na legenda ou num documento de texto o que ele mostra."
+    )
+    if legible and reading.unread_pages:
+        # Leitura parcial nunca passa como leitura completa.
+        warning = (
+            "Parte do arquivo não foi lida e não entra na análise: "
+            f"página(s) {_pages(reading.unread_pages)}, digitalizada(s) sem texto "
+            "legível ou em branco."
+        )
+        if reading.skipped_pages:
+            warning += (
+                f" As páginas {_pages(reading.skipped_pages)} passaram do limite de "
+                f"{OCR_MAX_PAGES} páginas com leitura automática por arquivo: divida o PDF e envie o resto."
+            )
     return {
-        "message": "PDF processado",
+        "message": "Arquivo processado",
         "document": document,
-        "text_preview": extracted_text[:1000],
+        "text_preview": reading.preview,
+        "text_source": reading.text_source,
+        "text_source_label": TEXT_SOURCE_LABELS[reading.text_source],
+        "ocr_pages": reading.ocr_pages,
+        "legible": legible,
+        "unread_pages": reading.unread_pages,
+        "warning": warning,
     }
+
+
+def _pages(numbers) -> str:
+    return ", ".join(str(number) for number in numbers)
+
+
+@router.post("/cases/{case_id}/documents/pdf", status_code=201)
+async def upload_pdf(
+    case_id: str,
+    file: UploadFile = File(...),
+    submitted_by: str = Form(...),
+    material_type: str = Form("evidence"),
+    purpose: str = Form(""),
+    caption: str = Form(""),
+    x_actor_token: str = Header(default=""),
+    db: Session = Depends(get_db),
+):
+    result = await _upload(db, case_id, file, submitted_by, material_type, purpose,
+                           caption, x_actor_token, only_pdf=True)
+    return dict(result, message="PDF processado")
+
+
+@router.post("/cases/{case_id}/documents/file", status_code=201)
+async def upload_file(
+    case_id: str,
+    file: UploadFile = File(...),
+    submitted_by: str = Form(...),
+    material_type: str = Form("evidence"),
+    purpose: str = Form(""),
+    caption: str = Form(""),
+    x_actor_token: str = Header(default=""),
+    db: Session = Depends(get_db),
+):
+    """PDF (com texto ou escaneado), JPG ou PNG, com legenda curta opcional.
+
+    PDF escaneado passa por OCR quando o Tesseract está instalado. De uma foto
+    só entram a legenda e o texto que o OCR ler nela: não há visão
+    computacional. Sem texto legível o arquivo é aceito e a resposta avisa.
+    """
+    return await _upload(db, case_id, file, submitted_by, material_type, purpose,
+                         caption, x_actor_token)
 
 
 def _reopen_submission_if_ready(db: Session, case_id: str, party: str) -> None:

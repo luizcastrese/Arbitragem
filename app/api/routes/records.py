@@ -17,6 +17,7 @@ from app.db.repository import case_to_dict
 from app.db.session import get_db
 from app.reports.decision_record import DecisionRecordNotReady, verify_record
 from app.reports.decision_record_docx import build_decision_record_docx
+from app.reports.decision_record_pdf import build_decision_record_pdf
 from app.reports.docx_generator import build_docx_report
 from app.reports.report_generator import build_report
 from app.schemas import DecisionRecordVerifyRequest
@@ -86,6 +87,31 @@ def get_decision_record_docx(
     return StreamingResponse(
         output,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/cases/{case_id}/decision-record.pdf")
+def get_decision_record_pdf(
+    case_id: str,
+    x_session_token: str = Header(default=""),
+    db: Session = Depends(get_db),
+):
+    """Termo final (acordo ou encerramento) em PDF, para ler no celular."""
+    case = _case_or_404(db, case_id)
+    _require_case_view(db, case, x_session_token)
+    record = case_to_dict(case, include_content=False, include_embeddings=False)[
+        "decision_record"
+    ]
+    if not record:
+        raise HTTPException(status_code=404, detail="Auto da decisão ainda não emitido")
+    output = build_decision_record_pdf(record)
+    kind = (record.get("outcome") or {}).get("kind")
+    prefix = "termo-de-acordo" if kind == "agreement" else "termo-de-encerramento"
+    filename = f"{prefix}-valinor-{case.id[:8]}-{record.get('record_number')}.pdf"
+    return StreamingResponse(
+        output,
+        media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 

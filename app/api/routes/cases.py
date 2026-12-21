@@ -21,7 +21,7 @@ from app.api.common import (
     _require_verified_email,
     _session_user_or_401,
 )
-from app.core.email import deliver_invitation_email
+from app.core.email import build_accept_url, deliver_invitation_email
 from app.core.identifiers import email_reference
 from app.core.terms import TermsNotFound, get_terms
 from app.db.access_repository import (
@@ -33,7 +33,6 @@ from app.db.access_repository import (
     deadline_to_dict,
     get_user_by_token,
     invitation_to_dict,
-    mark_email_verified,
     reissue_invitation,
     user_case_ids,
 )
@@ -216,12 +215,15 @@ def _invitation_delivery_payload(invitation, token: str, case) -> dict:
     )
     result = invitation_to_dict(invitation)
     result["email_delivery"] = email_delivery
-    # O token de aceite só é exposto na resposta no modo local. Em produção o
-    # convite chega exclusivamente pelo e-mail transacional, evitando que o
-    # segredo trafegue por outro canal.
-    if ctx.settings.allow_role_tokens:
-        result["acceptance_token"] = token
-        result["acceptance_path"] = f"/ui/?invite={token}"
+    # O link de aceite volta para quem convidou também em produção: no
+    # piloto, muita contraparte só é alcançada por WhatsApp ou por um link
+    # copiado. O e-mail continua sendo enviado. O link só serve à conta com o
+    # e-mail convidado, e aceitá-lo não comprova esse e-mail (ver
+    # accept_case_invitation): quem convidou não consegue se passar pela
+    # contraparte só por ter o link.
+    result["acceptance_token"] = token
+    result["acceptance_path"] = f"/ui/?invite={token}"
+    result["acceptance_url"] = build_accept_url(ctx.settings.public_base_url, token)
     return result
 
 
@@ -272,14 +274,24 @@ def accept_case_invitation(
     db: Session = Depends(get_db),
 ):
     user = _session_user_or_401(db, x_session_token)
+    # O link também circula fora do e-mail (copiar, WhatsApp). Só quem
+    # comprovou o controle do endereço convidado entra no caso: sem isso, quem
+    # visse o link poderia criar a conta com o e-mail alheio e ler os autos.
+    if ctx.settings.email_verification_required and not user.email_verified_at:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Confirme seu e-mail antes de aceitar o convite: abra o link de "
+                "confirmação que enviamos para o seu endereço e depois volte a este "
+                "convite. Ele continua válido."
+            ),
+        )
     try:
         invitation = accept_invitation(db, payload.token, user)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    # O convite é entregue exclusivamente por e-mail e vinculado ao endereço:
-    # apresentá-lo prova o controle da caixa, o mesmo que a verificação faria.
-    if not ctx.settings.allow_role_tokens:
-        user = mark_email_verified(db, user)
+    # Apresentar o link não confirma o e-mail: ele também é entregue a quem
+    # convidou. A confirmação vem do fluxo normal de verificação, exigida acima.
     case = _case_or_404(db, invitation.case_id)
     append_audit(
         db,

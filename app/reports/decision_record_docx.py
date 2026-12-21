@@ -254,6 +254,14 @@ def _agreement(document: Document, record: Dict[str, Any]) -> None:
         f"{agreement.get('round_number')}, nos seguintes termos:"
     )
     _bullets(document, agreement.get("terms") or [])
+    revision = agreement.get("revision") or {}
+    if revision:
+        excluded = "; ".join(f"{item.get('id')} ({item.get('display')})" for item in revision.get("excluded_lines") or [])
+        document.add_paragraph(
+            f"Proposta revisada depois das contestações: saíram do saldo {excluded}. "
+            f"Saldo da memória {format_money(revision.get('base_net'), 'BRL')}; saldo revisado "
+            f"{format_money(revision.get('revised_net'), 'BRL')}. A memória travada não foi recalculada."
+        )
     _rental(document, agreement.get("rental_memory"))
     if agreement.get("calculation"):
         _calculation_memory(document, agreement["calculation"])

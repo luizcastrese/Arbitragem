@@ -115,6 +115,9 @@ def _document_to_dict(document: Document, include_content: bool = True) -> Dict[
         "sha256": document.sha256,
         "byte_size": document.byte_size,
         "has_original": bool(document.original_key),
+        "original_media_type": document.original_media_type,
+        "text_source": document.text_source,
+        "caption": document.caption,
         "submitted_by": document.submitted_by,
         "counterparty": counterparty,
         "material_type": document.material_type,
@@ -722,6 +725,8 @@ def add_document(
     original_bytes: Optional[bytes] = None,
     original_filename: Optional[str] = None,
     original_media_type: Optional[str] = None,
+    text_source: Optional[str] = None,
+    caption: Optional[str] = None,
 ) -> Document:
     sequence = len(case.documents) + 1
     document_id = f"{case.id[:8]}-D{sequence}"
@@ -752,6 +757,8 @@ def add_document(
         content_key=content_key,
         original_key=original_key,
         original_media_type=original_media_type,
+        text_source=text_source,
+        caption=caption or None,
         byte_size=len(content_bytes),
         sha256=document_hash,
         submitted_by=submitted_by,

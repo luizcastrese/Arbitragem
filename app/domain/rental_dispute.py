@@ -363,3 +363,98 @@ def validate_checklist_statement(payload: Dict[str, Any]) -> None:
         raise ValueError("Explique a marcação em pelo menos uma frase.")
     if payload.get("scope") or payload.get("reply_to"):
         raise ValueError("Itens do checklist não têm nível nem resposta.")
+
+
+# --- Proposta revisada depois das contestações -------------------------------
+#
+# Contestar um lançamento não recalcula a memória: ela está travada e assinada
+# no manifesto. O caminho é uma proposta revisada, emitida a pedido de uma das
+# partes, que tira do saldo os lançamentos contestados e mantém os demais
+# valores exatamente como a memória os calculou. Os contestados ficam fora do
+# acordo: ninguém renuncia a eles nem os reconhece.
+
+REVISION_KIND = "rental_revision"
+
+
+def revised_proposal(case_data: Dict[str, Any], statements: List[Dict[str, Any]],
+                     party: str, round_number: int, requested_at: str) -> Dict[str, Any]:
+    """Nova rodada com a proposta revisada. ValueError quando não cabe."""
+    from app.domain.calculation import format_brl
+
+    memory = memory_of(case_data)
+    if not memory:
+        raise ValueError("A memória de cálculo só existe depois que o conjunto documental é travado.")
+    scenarios = memory.get("scenarios") or []
+    if len(scenarios) != 1:
+        raise ValueError("A memória tem cenários alternativos. A proposta revisada só sai com um cenário: "
+                         "a escolha entre eles fica para a negociação ou para a proposta fundamentada.")
+    scenario = scenarios[0]
+    if scenario.get("net") is None:
+        raise ValueError("A memória tem pendências e não chegou a um saldo. Não há base para uma proposta revisada.")
+    view = dispute_view(case_data, statements)
+    consolidated = view["scenarios"][0]
+    contested = [line for line in consolidated["lines"]
+                 if line["position"] == "contestado" and line["impact_if_removed"] is not None]
+    if not contested:
+        raise ValueError("Nenhum lançamento com valor na memória está contestado. A proposta atual continua valendo.")
+    considered = [s for s in view["statements"]
+                  if s["target"] == LINE and s.get("current") and s.get("scenario_index") == 0
+                  and s["item"] in {line["id"] for line in contested}]
+    statements_sha256 = canonical_hash([{k: s.get(k) for k in ("id", "party", "item", "stance", "scope", "text")}
+                                        for s in considered])
+    previous = (case_data.get("conciliation_rounds") or [])[-1:] or [{}]
+    if ((previous[0].get("rental_revision") or {}).get("statements_sha256") == statements_sha256):
+        raise LookupError("A última rodada já é a proposta revisada com estas contestações.")
+
+    revised = scenario["net"] + sum(line["impact_if_removed"] for line in contested)
+    tenant = scenario.get("tenant")
+    if revised == 0:
+        balance = "o saldo fica zerado e ninguém paga nada"
+    else:
+        payer, payee = ("locador", "locatário") if revised > 0 else ("locatário", "locador")
+        balance = f"o {payer} paga {format_brl(abs(revised))} ao {payee}"
+    excluded = [{"id": line["id"], "label": line["label"], "side": line["side"],
+                 "result": line["result"], "display": line["display"],
+                 "impact": line["impact_if_removed"]} for line in contested]
+    listed = "; ".join(f"{item['label']} · {item['id']} ({item['side']}, {item['display']})" for item in excluded)
+    term = (f"Proposta revisada. Sem os lançamentos contestados ({listed}), {balance}. "
+            "Os demais valores são os da memória de cálculo travada. Os lançamentos contestados "
+            "ficam fora deste acordo: nenhuma das partes renuncia a eles nem os reconhece.")
+    summary = ("Proposta revisada pedida depois das contestações. A memória travada não foi "
+               "recalculada: os lançamentos contestados saíram do saldo e os demais valores "
+               "continuam os da memória.")
+    return {
+        "round_number": round_number,
+        "kind": REVISION_KIND,
+        "convergence": "undetermined",
+        "recommended_path": "conciliation",
+        "neutral_summary": summary,
+        "common_interests": [],
+        "negotiable_issues": [f"Contestado: {item['label']} · {item['id']} ({item['display']})" for item in excluded],
+        "non_negotiable_issues": [],
+        "possible_terms": [term],
+        "reasoning": [
+            "Contestar um lançamento não recalcula a memória: ela está travada no manifesto assinado.",
+            "Cada lançamento contestado sai do saldo pelo seu efeito direto, sem refazer outras contas.",
+        ],
+        "confidence": 0.0,
+        "continue_recommended": False,
+        "recommended_additional_rounds": 0,
+        "next_round_focus": "",
+        "stop_reason": None,
+        "requires_party_consent": True,
+        "calculation": {"status": "rental", "sha256": memory_hash(memory)},
+        "rental_revision": {
+            "requested_by": party,
+            "requested_at": requested_at,
+            "memory_sha256": memory_hash(memory),
+            "scenario_sha256": scenario["sha256"],
+            "tenant": tenant,
+            "base_net": scenario["net"],
+            "revised_net": revised,
+            "excluded_lines": excluded,
+            "statement_ids": [s["id"] for s in considered],
+            "statements_sha256": statements_sha256,
+        },
+        "execution": {"mode": "deterministic", "reason": REVISION_KIND},
+    }
