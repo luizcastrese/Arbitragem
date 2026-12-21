@@ -392,6 +392,20 @@ def invitation_to_dict(invitation: Invitation) -> dict:
     }
 
 
+def preview_invitation(db: Session, token: str) -> Invitation:
+    """Convite ainda válido para quem tem o link. Só lê: não gasta o convite."""
+    invitation = (
+        db.query(Invitation)
+        .filter(Invitation.token_hash == hash_access_token(token))
+        .one_or_none()
+    )
+    if not invitation or invitation.status != "pending":
+        raise LookupError("Este convite não vale mais: já foi usado ou substituído por outro.")
+    if _as_utc(invitation.expires_at) <= utc_now():
+        raise LookupError("Este convite expirou. Peça um novo a quem convidou você.")
+    return invitation
+
+
 def accept_invitation(db: Session, token: str, user: User) -> Invitation:
     invitation = (
         db.query(Invitation)

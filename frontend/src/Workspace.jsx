@@ -1,4 +1,6 @@
-import RentalCase, { RentalRevision, UPLOAD_ACCEPT, textSourceNote } from './RentalJourney.jsx'
+import RentalCase, { RentalRevision, textSourceNote } from './RentalJourney.jsx'
+import { UPLOAD_ACCEPT } from './Upload.jsx'
+import { documentsToAnswer } from './tasks.js'
 import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
@@ -45,6 +47,7 @@ import {
   steps,
   userHasRole
 } from './shared.js'
+import { EstimateReminder } from './Estimate.jsx'
 import PaymentCard from './Payment.jsx'
 import CalculationCard, { CALCULATION_MATTERS, MemoryTable, ProposalPanel } from './Calculation.jsx'
 import { AttachChecklist, BatchContradictory, RefuseProposal } from './Pilot.jsx'
@@ -64,16 +67,17 @@ export default function Workspace({
   createCase,
   creating,
   createError,
+  waitingInvite = false,
   workspaceRef,
   ...caseProps
 }) {
   return (
     <div className="workspace" ref={workspaceRef}>
-      <aside className="case-sidebar">
+      <aside className={`case-sidebar ${cases.length < 2 ? 'few' : ''}`}>
         <div className="sidebar-heading">
           <div>
             <span className="section-label">Seus casos</span>
-            <strong>{cases.length} {cases.length === 1 ? 'disputa' : 'disputas'}</strong>
+            <strong>{cases.length} {cases.length === 1 ? 'caso' : 'casos'}</strong>
           </div>
           <button type="button" className="icon-button" onClick={() => loadCases()} title="Atualizar casos" aria-label="Atualizar casos">
             <RefreshCw size={16} />
@@ -117,18 +121,22 @@ export default function Workspace({
           <Sparkles size={17} />
           <p>
             <strong>Como funciona?</strong>
-            Você avança uma etapa por vez. O sistema sempre destaca a próxima ação.
+            {caseData && caseData.pathway?.matter_framework_id !== RENTAL_EXIT
+              ? 'Você avança uma etapa por vez. O sistema sempre destaca a próxima ação.'
+              : 'Uma tarefa por vez. O que fazer agora aparece sempre no topo do caso.'}
           </p>
         </div>
       </aside>
 
       <div className="main-content">
         {showCreate ? (
-          <CreateCase busy={creating} error={createError} onSubmit={createCase} unverifiedEmail={caseProps.user?.email_verified === false ? caseProps.user.email : ''} onCancel={
+          <CreateCase busy={creating} error={createError} userName={caseProps.user?.display_name || ''} onSubmit={createCase} unverifiedEmail={caseProps.user?.email_verified === false ? caseProps.user.email : ''} onCancel={
             cases.length ? () => setShowCreate(false) : null
           } />
         ) : caseData ? (
           <CaseWorkspace caseData={caseData} {...caseProps} />
+        ) : waitingInvite ? (
+          <section className="surface loading-state"><span>Aceite o convite acima para ver o caso.</span></section>
         ) : (
           <LoadingState />
         )}
@@ -137,7 +145,7 @@ export default function Workspace({
   )
 }
 
-function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
+function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '', userName = '' }) {
   // Locação residencial é o fluxo principal; as outras matérias ficam numa
   // opção secundária, recolhida, para quem precisar delas.
   const [matterId, setMatterId] = useState(RENTAL_EXIT)
@@ -148,39 +156,45 @@ function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
   const rental = matterId === RENTAL_EXIT
   const matter = MATTERS.find((item) => item.id === matterId)
   const otherMatters = MATTERS.filter((item) => item.id !== RENTAL_EXIT)
+  const titleField = (
+    <label className="field full" key={`title-${rental}`}>
+      <span>Nome do caso</span>
+      <small>{rental ? 'Mude se tiver mais de um imóvel. Ex.: Apartamento da Rua das Flores.' : 'Use um título curto que ajude você a encontrá-lo depois.'}</small>
+      <input
+        name="title"
+        defaultValue={rental ? 'Acerto de saída do imóvel' : ''}
+        placeholder={rental ? 'Ex.: Apartamento da Rua das Flores' : 'Ex.: Desconto de consignado não reconhecido'}
+        required
+        minLength="3"
+      />
+    </label>
+  )
   return (
     <section className="surface create-surface">
       <div className="surface-header">
-        <span className="number-badge">1</span>
+        {!rental && <span className="number-badge">1</span>}
         <div>
-          <span className="section-label">{rental ? 'Acerto de saída de locação residencial' : 'Comece por aqui'}</span>
-          <h2>{rental ? 'Abra o acerto da locação' : 'Qual conflito será resolvido?'}</h2>
+          <span className="section-label">{rental ? 'Saída de imóvel residencial' : 'Comece por aqui'}</span>
+          <h2>{rental ? 'Com quem é o acerto?' : 'Qual conflito será resolvido?'}</h2>
           <p>{rental
-            ? 'Diga quem abre o acerto e quem será convidado. Depois, vocês enviam os documentos e conferem a mesma conta.'
+            ? 'Só dois nomes. Depois você convida a outra pessoa e envia os documentos, um por vez.'
             : 'Identifique as partes, a matéria e se já existe processo na Justiça.'}</p>
         </div>
       </div>
 
       <form onSubmit={onSubmit} className="guided-form">
         <input type="hidden" name="matter_framework_id" value={matterId} />
-        <label className="field full">
-          <span>Nome do caso</span>
-          <small>Use um título curto que ajude você a encontrá-lo depois.</small>
-          <input
-            name="title"
-            placeholder={rental ? 'Ex.: Devolução da caução após a vistoria' : 'Ex.: Desconto de consignado não reconhecido'}
-            required
-            minLength="3"
-          />
+        {rental && <EstimateReminder />}
+        {!rental && titleField}
+        {/* A chave troca o campo quando a matéria muda: o nome sugerido só vale na locação. */}
+        <label className="field" key={`claimant-${rental}`}>
+          <span>{rental ? 'Seu nome' : 'Reclamante'}</span>
+          <small>{rental ? 'Como está no contrato, se possível.' : 'Quem abre o caso.'}</small>
+          <input name="claimant" placeholder="Ex.: Maria da Silva" defaultValue={rental ? userName : ''} required minLength="2" autoComplete="name" />
         </label>
         <label className="field">
-          <span>{rental ? 'Quem abre o acerto' : 'Reclamante'}</span>
-          <small>{rental ? 'Seu nome. Quem é locador e quem é locatário sai do contrato.' : 'Quem abre o caso.'}</small>
-          <input name="claimant" placeholder="Ex.: Maria da Silva" required minLength="2" autoComplete="name" />
-        </label>
-        <label className="field">
-          <span>{rental ? 'Quem será convidado' : 'Reclamada'}</span>
-          <small>{rental ? 'A outra parte da locação, que confere o acerto com você.' : 'A outra parte, que responderá ao caso.'}</small>
+          <span>{rental ? 'Nome da outra pessoa' : 'Reclamada'}</span>
+          <small>{rental ? 'O proprietário ou o inquilino, não a imobiliária.' : 'A outra parte, que responderá ao caso.'}</small>
           <input name="respondent" placeholder={rental ? 'Ex.: João Santos' : 'Ex.: Banco Exemplo S.A.'} required minLength="2" />
         </label>
         {rental ? (
@@ -195,6 +209,7 @@ function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
             </select>
           </label>
         )}
+        {rental && titleField}
         <div className="field counsel-field">
           <label className="check-line">
             <input
@@ -203,7 +218,7 @@ function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
               checked={actingAsCounsel}
               onChange={(event) => setActingAsCounsel(event.target.checked)}
             />
-            <span>Atuo como advogado(a) desta parte</span>
+            <span>{rental ? 'Sou advogado(a) e estou representando esta pessoa' : 'Atuo como advogado(a) desta parte'}</span>
           </label>
           {actingAsCounsel && (
             <>
@@ -217,11 +232,9 @@ function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
         </div>
         {rental && (
           <div className="full-row auth-callout rental-note" role="note">
-            <strong>Locador e locatário decidem se aceitam a solução.</strong>
-            <p>O piloto trata de caução em dinheiro, reparos, multa e encargos finais.
-              Não trata de despejo. Participar não obriga ninguém a aceitar a proposta.</p>
-            <p>Tenha à mão o contrato, a entrega das chaves, as vistorias de entrada e saída,
-              extratos e comprovantes. Fotos precisam de descrição em texto.</p>
+            <strong>Ninguém é obrigado a aceitar o resultado.</strong>
+            <p>Serve para caução em dinheiro, aluguel, contas, reparos e multa. Não serve para despejo.</p>
+            <p>Se tiver à mão: contrato, entrega das chaves, vistorias de entrada e saída e o comprovante da caução.</p>
           </div>
         )}
 
@@ -281,8 +294,8 @@ function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
           <div className="full-row auth-callout" role="note">
             <Info size={16} aria-hidden="true" />
             <span>
-              Confirme seu e-mail antes de abrir o caso. Enviamos um link para {unverifiedEmail};
-              use "Reenviar link" no aviso acima se ele não chegou.
+              Falta confirmar o seu e-mail. Abra o link que enviamos para {unverifiedEmail};
+              se não chegou, use "Reenviar link" no aviso acima.
             </span>
           </div>
         )}
@@ -293,7 +306,7 @@ function CreateCase({ busy, error, onSubmit, onCancel, unverifiedEmail = '' }) {
             <button type="button" className="button ghost" onClick={onCancel}>Cancelar</button>
           )}
           <button className="button primary" disabled={busy || Boolean(unverifiedEmail)}>
-            {rental ? 'Abrir o acerto e enviar documentos' : 'Criar caso e adicionar documentos'} <ArrowRight size={17} />
+            {rental ? 'Abrir o acerto' : 'Criar caso e adicionar documentos'} <ArrowRight size={17} />
           </button>
         </div>
 
@@ -372,6 +385,10 @@ function CaseWorkspace({
     respondent: userHasRole(caseData, user, 'respondent')
   }
 
+  // Convite recém-criado na locação: o link só aparece uma vez, então o cartão
+  // espera a pessoa dizer que já mandou antes de passar à próxima tarefa.
+  const [sharingInvite, setSharingInvite] = useState(null)
+
   // Ação da etapa atual; fora dela (desfecho, processamento) não há o que fazer.
   const nextAction = caseData.status !== 'reviewed'
     && caseData.status !== 'attested'
@@ -408,6 +425,79 @@ function CaseWorkspace({
     />
   )
 
+  const messages = (
+    <>
+      <LiveMessage type="success" text={status} />
+      <LiveMessage type="error" text={error} />
+    </>
+  )
+  const documentsCard = caseData.documents.length > 0 && (
+    <DocumentsCard
+      caseData={caseData}
+      documents={caseData.documents}
+      locked={caseData.manifest_locked}
+      busy={busy}
+      run={run}
+      request={request}
+      actorHeaders={actorHeaders}
+      evidenceResponses={evidenceResponses}
+      setEvidenceResponses={setEvidenceResponses}
+      roles={roles}
+    />
+  )
+  const operationsCard = (
+    <OperationsCard
+      quick={quick}
+      rental={isRental}
+      caseData={caseData}
+      busy={busy}
+      isPending={isPending}
+      run={run}
+      request={request}
+      actorHeaders={actorHeaders}
+      user={user}
+      onInviteCreated={(link) => setSharingInvite({ ...link, caseId: caseData.id })}
+    />
+  )
+  const withdrawCard = !caseData.decision_record && (roles.claimant || roles.respondent) && (
+    <WithdrawToCourtCard
+      caseData={caseData}
+      busy={busy}
+      run={run}
+      request={request}
+      actorHeaders={actorHeaders}
+      roles={roles}
+    />
+  )
+  const acceptDecisionCard = caseData.decision_record?.outcome?.kind === 'decision'
+    && !caseData.arbitral_award?.adopted
+    && (roles.claimant || roles.respondent) && (
+    <AcceptDecisionCard
+      paymentsEnabled={paymentsEnabled}
+      caseData={caseData}
+      busy={busy}
+      run={run}
+      request={request}
+      actorHeaders={actorHeaders}
+      roles={roles}
+    />
+  )
+  const recordCard = caseData.decision_record && (
+    <DecisionRecordCard caseData={caseData} isPending={isPending} run={run} />
+  )
+  const hasAnalysis = Boolean(caseData.conciliation || caseData.organized || caseData.decision || caseData.review)
+  const analysis = (
+    <>
+      {['reviewed', 'attested', 'contested', 'inconclusive', 'inadmissible', 'invalidated', 'system_failure'].includes(caseData.status) && (
+        <Conclusion caseData={caseData} />
+      )}
+
+      {hasAnalysis && (
+        <AnalysisDetails caseData={caseData} />
+      )}
+    </>
+  )
+
   return (
     <>
       <section className="case-heading">
@@ -436,13 +526,58 @@ function CaseWorkspace({
       />}
 
       {isRental ? (
-        // Locação: a jornada de oito etapas vem primeiro; o resumo e a ação da
-        // etapa (adesão, envio de documentos, negociação) ficam logo abaixo dela.
-        <RentalCase caseData={caseData} roles={roles} request={request} run={run}
-          actorHeaders={actorHeaders} busy={busy}>
-          {caseData.documents.length > 0 && <CaseBrief caseData={caseData} />}
-          {nextAction}
-        </RentalCase>
+        // Locação: um cartão com a tarefa atual e, abaixo dele, os blocos do caso.
+        // RentalCase decide quais ficam abertos.
+        <RentalCase
+          key={caseData.id}
+          caseData={caseData}
+          roles={roles}
+          request={request}
+          run={run}
+          actorHeaders={actorHeaders}
+          busy={busy}
+          shareInvite={sharingInvite?.caseId === caseData.id && (
+            <InviteShare url={sharingInvite.url} email={sharingInvite.email} title={caseData.title} rental />
+          )}
+          onInviteShared={() => setSharingInvite(null)}
+          messages={messages}
+          blocks={{
+            consent: caseData.status === 'draft' && (
+              <ConsentPanel caseData={caseData} busy={busy} run={run} request={request} actorHeaders={actorHeaders}
+                roles={roles} terms={terms} privacy={privacy} />
+            ),
+            invite: operationsCard,
+            manual: caseData.status === 'draft' && !caseData.manifest_locked && (roles.claimant || roles.respondent) && (
+              <MaterialForm
+                caseData={caseData}
+                roles={roles}
+                busy={busy}
+                documentName={documentName}
+                documentText={documentText}
+                documentParty={documentParty}
+                materialType={materialType}
+                documentPurpose={documentPurpose}
+                setDocumentName={setDocumentName}
+                setDocumentText={setDocumentText}
+                setDocumentParty={setDocumentParty}
+                setMaterialType={setMaterialType}
+                setDocumentPurpose={setDocumentPurpose}
+                addTextDocument={addTextDocument}
+                uploadPdf={uploadPdf}
+              />
+            ),
+            negotiation: caseData.status === 'conciliation' && nextAction,
+            documents: documentsCard,
+            final: acceptDecisionCard && <><RentalReasons caseData={caseData} />{acceptDecisionCard}</>,
+            record: recordCard,
+            history: hasAnalysis && <>
+              {caseData.documents.length > 0 && <CaseBrief caseData={caseData} />}
+              {analysis}
+            </>,
+            withdraw: withdrawCard,
+            note: <StewardNote caseData={caseData} />
+          }}
+        />
       ) : nextAction}
 
       {CALCULATION_MATTERS.has(caseData.pathway?.matter_framework_id)
@@ -457,46 +592,13 @@ function CaseWorkspace({
         />
       )}
 
-      <LiveMessage type="success" text={status} />
-      <LiveMessage type="error" text={error} />
+      {!isRental && messages}
 
-      {caseData.documents.length > 0 && (
-        <DocumentsCard
-          caseData={caseData}
-          documents={caseData.documents}
-          locked={caseData.manifest_locked}
-          busy={busy}
-          run={run}
-          request={request}
-          actorHeaders={actorHeaders}
-          evidenceResponses={evidenceResponses}
-          setEvidenceResponses={setEvidenceResponses}
-          roles={roles}
-        />
-      )}
+      {!isRental && documentsCard}
 
-      <OperationsCard
-        quick={quick}
-        rental={isRental}
-        caseData={caseData}
-        busy={busy}
-        isPending={isPending}
-        run={run}
-        request={request}
-        actorHeaders={actorHeaders}
-        user={user}
-      />
+      {!isRental && operationsCard}
 
-      {!caseData.decision_record && (roles.claimant || roles.respondent) && (
-        <WithdrawToCourtCard
-          caseData={caseData}
-          busy={busy}
-          run={run}
-          request={request}
-          actorHeaders={actorHeaders}
-          roles={roles}
-        />
-      )}
+      {!isRental && withdrawCard}
 
       {caseData.pathway && (
         <ArbitratorCard
@@ -510,23 +612,9 @@ function CaseWorkspace({
         />
       )}
 
-      {caseData.decision_record?.outcome?.kind === 'decision'
-        && !caseData.arbitral_award?.adopted
-        && (roles.claimant || roles.respondent) && (
-        <AcceptDecisionCard
-          paymentsEnabled={paymentsEnabled}
-          caseData={caseData}
-          busy={busy}
-          run={run}
-          request={request}
-          actorHeaders={actorHeaders}
-          roles={roles}
-        />
-      )}
+      {!isRental && acceptDecisionCard}
 
-      {caseData.decision_record && (
-        <DecisionRecordCard caseData={caseData} isPending={isPending} run={run} />
-      )}
+      {!isRental && recordCard}
 
       {paymentsEnabled && caseData.decision_record && (
         <PaymentCard
@@ -553,13 +641,7 @@ function CaseWorkspace({
         </section>
       )}
 
-      {['reviewed', 'attested', 'contested', 'inconclusive', 'inadmissible', 'invalidated', 'system_failure'].includes(caseData.status) && (
-        <Conclusion caseData={caseData} />
-      )}
-
-      {(caseData.conciliation || caseData.organized || caseData.decision || caseData.review) && (
-        <AnalysisDetails caseData={caseData} />
-      )}
+      {!isRental && analysis}
 
       {quick && !showTechnical ? (
         <button type="button" className="technical-link" onClick={() => setShowTechnical(true)}>
@@ -751,7 +833,7 @@ function AcceptDecisionCard({ caseData, busy, run, request, actorHeaders, roles,
   const reflectionEnds = state.reflection_ends_utc ? new Date(state.reflection_ends_utc) : null
 
   function accept(party) {
-    return run('Registrando o acatamento da decisão...', () => request(`/cases/${caseId}/accept-decision`, {
+    return run(rental ? 'Registrando o seu aceite...' : 'Registrando o acatamento da decisão...', () => request(`/cases/${caseId}/accept-decision`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...actorHeaders(caseId, party) },
       body: JSON.stringify({ party, confirm: true })
@@ -763,12 +845,12 @@ function AcceptDecisionCard({ caseData, busy, run, request, actorHeaders, roles,
       <div className="record-heading">
         <span className="action-icon"><ShieldCheck size={22} /></span>
         <div>
-          <span className="section-label">{rental ? 'Aceitar a proposta' : 'Acatar a decisão'}</span>
+          <span className="section-label">{rental ? 'Sua decisão' : 'Acatar a decisão'}</span>
           <h3>{both
             ? (rental ? 'Proposta aceita pelas duas partes: vale como acordo' : 'Decisão acatada: vale como acordo entre as partes')
-            : (rental ? 'Aceitar a proposta da IA como acordo' : 'Adotar a decisão da IA como acordo')}</h3>
+            : (rental ? 'Você aceita esta proposta?' : 'Adotar a decisão da IA como acordo')}</h3>
           <p>
-            {rental && 'Concordar com lançamentos não equivale a aceitar. '}
+            {rental && 'Concordar com um item da conta não é aceitar a proposta. '}
             Não precisa de árbitro. Se as duas partes {rental ? 'aceitarem a mesma versão' : 'acatarem'}, a {noun} passa a valer como acordo
             (Código Civil, art. 840), nos termos do dispositivo{paymentsEnabled ? ', e o pagamento pode ser feito sem esperar o prazo de recurso' : ''}.
             {' '}O ato é irrevogável e afasta o recurso de quem acatou.
@@ -813,6 +895,21 @@ function AcceptDecisionCard({ caseData, busy, run, request, actorHeaders, roles,
           </span>
         </div>
       )}
+    </section>
+  )
+}
+
+// Os motivos da proposta final, antes do botão de aceitar.
+function RentalReasons({ caseData }) {
+  const decision = caseData.decision
+  if (!decision) return null
+  return (
+    <section className="record-card">
+      <span className="section-label">Proposta final</span>
+      <h3>O que a Valinor propõe</h3>
+      <p>{decisionDisplayText(decision)}</p>
+      <ListBlock title="Por quê" items={decisionDisplayReasoning(decision)} />
+      <ListBlock title="O que ficou em aberto" items={decisionDisplayLimitations(decision)} tone="warning" />
     </section>
   )
 }
@@ -877,10 +974,10 @@ function DecisionRecordCard({ caseData, isPending, run }) {
   const title = kind === 'agreement'
     ? 'Termo de acordo'
     : kind === 'decision'
-      ? (rental ? 'Proposta não vinculante emitida' : 'Decisão proferida')
+      ? (rental ? 'proposta final, que não obriga ninguém' : 'Decisão proferida')
       : kind === 'withdrawn'
-        ? (rental ? 'Encerrado sem acordo: documento para a via judicial' : 'Encerrado por opção pela via judicial')
-        : (rental ? 'Encerrado sem proposta' : 'Encerrado sem decisão de mérito')
+        ? (rental ? 'encerrado sem acordo' : 'Encerrado por opção pela via judicial')
+        : (rental ? 'encerrado sem proposta' : 'Encerrado sem decisão de mérito')
   const baseName = `auto-valinor-${caseData.id.slice(0, 8)}-${record.record_number}`
 
   async function downloadDocx() {
@@ -921,7 +1018,7 @@ function DecisionRecordCard({ caseData, isPending, run }) {
         <span className="action-icon"><FileCheck2 size={22} /></span>
         <div>
           <span className="section-label">Documento final · Auto nº {record.record_number}</span>
-          <h3>{rental ? `Documento final: ${title}` : `Auto da decisão: ${title}`}</h3>
+          <h3>{rental ? (kind === 'agreement' ? title : `Documento final: ${title}`) : `Auto da decisão: ${title}`}</h3>
           <p>{record.outcome?.summary}</p>
         </div>
       </div>
@@ -930,10 +1027,10 @@ function DecisionRecordCard({ caseData, isPending, run }) {
           <Download size={16} /> {kind === 'agreement' ? 'Baixar o termo de acordo (PDF)' : 'Baixar o termo de encerramento (PDF)'}
         </button>
         <button className="button secondary" onClick={downloadDocx} disabled={isPending('download:record')}>
-          <Download size={16} /> Baixar o auto (Word)
+          <Download size={16} /> {rental ? 'Baixar em Word' : 'Baixar o auto (Word)'}
         </button>
         <button className="button secondary" onClick={downloadJson}>
-          <FileText size={16} /> Baixar o auto assinado (JSON)
+          <FileText size={16} /> {rental ? 'Baixar a versão assinada (JSON)' : 'Baixar o auto assinado (JSON)'}
         </button>
       </div>
       <div className="blocking-note">
@@ -987,7 +1084,7 @@ function InviteShare({ url, email, title, rental }) {
   )
 }
 
-function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders, user, quick = false, rental = false }) {
+function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders, user, quick = false, rental = false, onInviteCreated }) {
   // Locação e acordo rápido não usam a agenda processual genérica: os prazos
   // do acerto aparecem na jornada.
   const showAgenda = !quick && !rental
@@ -1000,6 +1097,9 @@ function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders,
   // O convidado recebe, por padrão, o papel oposto ao de quem convida.
   const myRole = userHasRole(caseData, user, 'respondent') ? 'respondent' : 'claimant'
   const counsel = caseData.pathway?.counsel || {}
+  // Na locação só se convida a outra pessoa do acerto, e uma vez: depois, é reenviar.
+  const guest = oppositeRole(myRole)
+  const guestInvited = participants.some((item) => item.role === guest) || pendingInvites.some((item) => item.role === guest)
 
   async function invite(event) {
     event.preventDefault()
@@ -1012,6 +1112,7 @@ function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders,
       })
       setInviteLink(invitationUrl(data) ? { url: invitationUrl(data), email: data.email } : null)
       setInviteNotice(invitationDeliveryMessage(data))
+      if (invitationUrl(data)) onInviteCreated?.({ url: invitationUrl(data), email: data.email })
       event.currentTarget?.reset?.()
       return data
     })
@@ -1025,6 +1126,7 @@ function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders,
       })
       setInviteLink(invitationUrl(data) ? { url: invitationUrl(data), email: data.email } : null)
       setInviteNotice(invitationDeliveryMessage(data))
+      if (invitationUrl(data)) onInviteCreated?.({ url: invitationUrl(data), email: data.email })
       return data
     })
   }
@@ -1067,10 +1169,10 @@ function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders,
     <section className={`operations-card${quick ? ' quick' : ''}`}>
       <div className="card-title-row">
         <div>
-          <span className="section-label">{quick ? 'Convite' : rental ? 'Participantes e relatório' : 'Acesso, agenda e entrega'}</span>
-          <h3>{quick || rental ? 'Convide a outra parte' : 'Condução pelas partes'}</h3>
+          <span className="section-label">{quick ? 'Convite' : rental ? 'Convite' : 'Acesso, agenda e entrega'}</span>
+          <h3>{rental ? (guestInvited ? 'Quem está no acerto' : `Convide ${caseData[guest]}`) : quick ? 'Convide a outra parte' : 'Condução pelas partes'}</h3>
         </div>
-        {!quick && (
+        {!quick && !(rental && !guestInvited) && (
           <button className="button secondary" onClick={downloadReport} disabled={isPending('download:report')}>
             <Download size={16} /> Baixar relatório Word
           </button>
@@ -1080,7 +1182,9 @@ function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders,
       <div className="operations-grid">
         <div className="operation-block">
           <div className="operation-title"><Mail size={18} /><strong>Participantes</strong></div>
-          <p>Convide cada pessoa pelo e-mail que será usado na conta. O papel limita as ações disponíveis.</p>
+          <p>{rental
+            ? (guestInvited ? 'Se a pessoa perdeu o link, use Reenviar: o link anterior deixa de valer.' : 'O convite vale só para o e-mail informado. Depois você manda o link pelo WhatsApp ou copia.')
+            : 'Convide cada pessoa pelo e-mail que será usado na conta. O papel limita as ações disponíveis.'}</p>
           {participants.map((participant) => (
             <span className="participant-row" key={`${participant.email}-${participant.role}`}>
               <strong>{participant.display_name}</strong> <RoleTerm role={participant.role} caseData={caseData} /> · {participant.email}
@@ -1107,22 +1211,26 @@ function OperationsCard({ caseData, busy, isPending, run, request, actorHeaders,
               )}
             </span>
           ))}
-          {canConduct && <form className="compact-form" onSubmit={invite}>
+          {canConduct && rental && !guestInvited && <form className="compact-form invite-one" onSubmit={invite}>
+            <input type="hidden" name="role" value={guest} />
+            <input name="email" type="email" required placeholder={`E-mail de ${caseData[guest]}`} aria-label={`E-mail de ${caseData[guest]}`} autoComplete="off" />
+            <button className="button primary" disabled={busy}>Criar o link do convite</button>
+          </form>}
+          {canConduct && !rental && <form className="compact-form" onSubmit={invite}>
             <input name="email" type="email" required placeholder="E-mail da parte" />
             <select name="role" defaultValue={oppositeRole(myRole)} key={myRole}>
               <option value="claimant">{roleLabel('claimant', caseData)}</option>
               <option value="respondent">{roleLabel('respondent', caseData)}</option>
-              {caseData.pathway?.matter_framework_id !== RENTAL_EXIT && <option value="arbitrator">Árbitro</option>}
+              <option value="arbitrator">Árbitro</option>
             </select>
             <button className="button primary" disabled={busy}>Gerar convite</button>
           </form>}
           {inviteNotice && <small className="invite-notice">{inviteNotice}</small>}
-          {inviteLink && (
+          {inviteLink && !rental && (
             <InviteShare
               url={inviteLink.url}
               email={inviteLink.email}
               title={caseData.title}
-              rental={rental || caseData.pathway?.matter_framework_id === RENTAL_EXIT}
             />
           )}
           {!canConduct && <small>Somente as partes podem criar novos convites.</small>}
@@ -1302,6 +1410,8 @@ function NextAction({
   privacy
 }) {
   const isRental = caseData.pathway?.matter_framework_id === RENTAL_EXIT
+  const rounds = caseData.conciliation_rounds || []
+  const hasProposal = Boolean((rounds[rounds.length - 1] || caseData.conciliation)?.possible_terms?.length)
   const actionContent = {
     draft: {
       icon: <Upload size={22} />,
@@ -1313,33 +1423,29 @@ function NextAction({
       icon: <Handshake size={22} />,
       label: 'Próximo passo',
       title: 'Verifique se existe espaço para acordo',
-      description: isRental
-        ? 'A IA buscará pontos convergentes e proporá um acerto; sem acordo, nada obriga as partes.'
-        : 'A IA buscará interesses convergentes e indicará conciliação, mediação ou continuidade do julgamento.'
+      description: 'A IA buscará interesses convergentes e indicará conciliação, mediação ou continuidade do julgamento.'
     },
     conciliation: {
       icon: <Search size={22} />,
-      label: 'Sem acordo ou após a tentativa',
-      title: isRental ? 'Organize os pontos do acerto' : 'Prepare o caso para julgamento',
+      label: isRental ? 'Negociação' : 'Sem acordo ou após a tentativa',
+      title: isRental ? (hasProposal ? 'Proposta para vocês responderem' : 'O que você acha da conta?') : 'Prepare o caso para julgamento',
       description: isRental
-        ? 'Se a negociação não encerrar o acerto, o sistema organiza fatos, valores e evidências de cada lançamento.'
+        ? (hasProposal
+          ? 'Só vira acordo se os dois aceitarem a mesma proposta.'
+          : 'Ainda não há um valor fechado para propor. Veja na conta o que falta e escreva a sua resposta.')
         : 'Se a composição não encerrar a disputa, o sistema organiza fatos, pedidos e evidências.'
     },
     organized: {
       icon: <Gavel size={22} />,
       label: 'Próximo passo',
-      title: isRental ? 'Solicite a proposta de acerto' : 'Solicite a decisão da IA',
-      description: isRental
-        ? 'A IA proporá um acerto a partir da memória de cálculo travada. A proposta não obriga ninguém: cada parte aceita ou recusa.'
-        : `O agente julgador aplicará às evidências do caso as regras fixadas para a matéria: ${matterLabel(caseData)}.`
+      title: 'Solicite a decisão da IA',
+      description: `O agente julgador aplicará às evidências do caso as regras fixadas para a matéria: ${matterLabel(caseData)}.`
     },
     decided: {
       icon: <ShieldCheck size={22} />,
       label: 'Último passo',
-      title: isRental ? 'Confira a proposta' : 'Audite a decisão',
-      description: isRental
-        ? 'Uma segunda IA verificará se a proposta respeita a memória de cálculo, as evidências e as regras do acerto.'
-        : 'Uma segunda IA verificará fundamentos, evidências, contradições e aderência às regras.'
+      title: 'Audite a decisão',
+      description: 'Uma segunda IA verificará fundamentos, evidências, contradições e aderência às regras.'
     }
   }[caseData.status]
 
@@ -1385,87 +1491,23 @@ function NextAction({
             privacy={privacy}
           />
 
-          <div className="submission-context">
-            <label className="mini-field">
-              <span>Quem está apresentando?</span>
-              <select
-                value={documentParty}
-                onChange={(event) => setDocumentParty(event.target.value)}
-              >
-                {roles.claimant && <option value="claimant">{roleLabel('claimant', caseData)}</option>}
-                {roles.respondent && <option value="respondent">{roleLabel('respondent', caseData)}</option>}
-                {!roles.claimant && !roles.respondent && <option value="">Sem papel de parte</option>}
-              </select>
-            </label>
-            <label className="mini-field">
-              <span>Tipo de material</span>
-              <select
-                value={materialType}
-                onChange={(event) => setMaterialType(event.target.value)}
-              >
-                <option value="evidence">Prova ou documento</option>
-                <option value="argument">Alegação ou argumento</option>
-              </select>
-            </label>
-            <label className="mini-field full">
-              <span>O que este material pretende demonstrar?</span>
-              <input
-                value={documentPurpose}
-                onChange={(event) => setDocumentPurpose(event.target.value)}
-                placeholder={caseData.pathway?.matter_framework_id === RENTAL_EXIT
-                  ? 'Ex.: laudo de entrada, página 3, risco já existente na porta.'
-                  : 'Ex.: comprovar pagamento, contestar prazo ou explicar o pedido.'}
-              />
-            </label>
-          </div>
-
-          {CALCULATION_MATTERS.has(caseData.pathway?.matter_framework_id) && (
-            <AttachChecklist documents={caseData.documents || []} />
-          )}
-
-          <div className="upload-options">
-            <label className="upload-option">
-              <span className="upload-option-icon"><Upload size={21} /></span>
-              <strong>Enviar PDF ou foto</strong>
-              <small>{isRental
-                ? 'Contrato, vistorias, extratos, boletos ou fotos (JPG/PNG). Para ligar o arquivo a um item e dar legenda à foto, envie pelo checklist do acerto.'
-                : 'Contrato, proposta, nota fiscal ou outro documento. PDF escaneado passa por leitura automática (OCR).'}</small>
-              <span className="button secondary">Escolher arquivo</span>
-              <input type="file" accept={UPLOAD_ACCEPT} onChange={uploadPdf} disabled={busy || !roles[documentParty]} />
-            </label>
-
-            <div className="upload-divider"><span>ou</span></div>
-
-            <div className="text-option">
-              <div>
-                <strong>Colar um texto</strong>
-                <small>Útil para mensagens, e-mails ou um relato dos fatos.</small>
-              </div>
-              <label className="mini-field">
-                <span>Nome do documento</span>
-                <input
-                  value={documentName}
-                  onChange={(event) => setDocumentName(event.target.value)}
-                  placeholder="Ex.: conversa por e-mail"
-                />
-              </label>
-              <label className="mini-field">
-                <span>Conteúdo</span>
-                <textarea
-                  value={documentText}
-                  onChange={(event) => setDocumentText(event.target.value)}
-                  placeholder="Cole aqui o texto que faz parte da disputa..."
-                />
-              </label>
-              <button
-                className="button secondary"
-                disabled={busy || !roles[documentParty] || !documentText.trim()}
-                onClick={addTextDocument}
-              >
-                <FileText size={17} /> Adicionar texto ao caso
-              </button>
-            </div>
-          </div>
+          <MaterialForm
+            caseData={caseData}
+            roles={roles}
+            busy={busy}
+            documentName={documentName}
+            documentText={documentText}
+            documentParty={documentParty}
+            materialType={materialType}
+            documentPurpose={documentPurpose}
+            setDocumentName={setDocumentName}
+            setDocumentText={setDocumentText}
+            setDocumentParty={setDocumentParty}
+            setMaterialType={setMaterialType}
+            setDocumentPurpose={setDocumentPurpose}
+            addTextDocument={addTextDocument}
+            uploadPdf={uploadPdf}
+          />
 
           <div className="lock-explanation">
             <LockKeyhole size={20} />
@@ -1504,8 +1546,8 @@ function NextAction({
           <div className="blocking-note">
             <AlertTriangle size={17} />
             <span>
-              {isRental ? caseData.claimant : 'Reclamante'}: {caseData.submission?.claimant?.ready ? 'apresentação encerrada' : 'ainda pode incluir material'}.
-              {' '}{isRental ? caseData.respondent : 'Reclamada'}: {caseData.submission?.respondent?.ready ? 'apresentação encerrada' : 'ainda pode incluir material'}.
+              Reclamante: {caseData.submission?.claimant?.ready ? 'apresentação encerrada' : 'ainda pode incluir material'}.
+              {' '}Reclamada: {caseData.submission?.respondent?.ready ? 'apresentação encerrada' : 'ainda pode incluir material'}.
               {' '}{!caseData.consent?.complete ? 'A adesão das duas partes ainda está pendente. ' : ''}
               {!caseData.contradictory?.complete
                 ? 'Cada material precisa de ciência e resposta antes de o gestor travar.'
@@ -1517,6 +1559,120 @@ function NextAction({
         <StewardNote caseData={caseData} />
       )}
     </section>
+  )
+}
+
+// Envio avulso: escolher quem apresenta, o tipo e colar texto ou anexar arquivo.
+function MaterialForm({
+  caseData,
+  roles,
+  busy,
+  documentName,
+  documentText,
+  documentParty,
+  materialType,
+  documentPurpose,
+  setDocumentName,
+  setDocumentText,
+  setDocumentParty,
+  setMaterialType,
+  setDocumentPurpose,
+  addTextDocument,
+  uploadPdf
+}) {
+  const isRental = caseData.pathway?.matter_framework_id === RENTAL_EXIT
+  // Quem só tem um papel apresenta por ele: sem isto, o convidado ficava com
+  // "reclamante" selecionado por baixo e o envio desabilitado.
+  useEffect(() => {
+    if (roles[documentParty]) return
+    const own = ['claimant', 'respondent'].find((party) => roles[party])
+    if (own) setDocumentParty(own)
+  }, [roles.claimant, roles.respondent, documentParty])
+
+  return (
+    <div className="material-form">
+      <div className="submission-context">
+        <label className="mini-field">
+          <span>{isRental ? 'Quem está enviando?' : 'Quem está apresentando?'}</span>
+          <select
+            value={documentParty}
+            onChange={(event) => setDocumentParty(event.target.value)}
+          >
+            {roles.claimant && <option value="claimant">{roleLabel('claimant', caseData)}</option>}
+            {roles.respondent && <option value="respondent">{roleLabel('respondent', caseData)}</option>}
+            {!roles.claimant && !roles.respondent && <option value="">Sem papel de parte</option>}
+          </select>
+        </label>
+        <label className="mini-field">
+          <span>Tipo de material</span>
+          <select
+            value={materialType}
+            onChange={(event) => setMaterialType(event.target.value)}
+          >
+            <option value="evidence">Prova ou documento</option>
+            <option value="argument">{isRental ? 'Meu relato' : 'Alegação ou argumento'}</option>
+          </select>
+        </label>
+        <label className="mini-field full">
+          <span>{isRental ? 'O que isto mostra?' : 'O que este material pretende demonstrar?'}</span>
+          <input
+            value={documentPurpose}
+            onChange={(event) => setDocumentPurpose(event.target.value)}
+            placeholder={caseData.pathway?.matter_framework_id === RENTAL_EXIT
+              ? 'Ex.: laudo de entrada, página 3, risco já existente na porta.'
+              : 'Ex.: comprovar pagamento, contestar prazo ou explicar o pedido.'}
+          />
+        </label>
+      </div>
+
+      {CALCULATION_MATTERS.has(caseData.pathway?.matter_framework_id) && (
+        <AttachChecklist documents={caseData.documents || []} />
+      )}
+
+      <div className="upload-options">
+        <label className="upload-option">
+          <span className="upload-option-icon"><Upload size={21} /></span>
+          <strong>Enviar PDF ou foto</strong>
+          <small>{isRental
+            ? 'Para arquivos que não cabem na lista de documentos. Os da lista, envie por lá.'
+            : 'Contrato, proposta, nota fiscal ou outro documento. PDF escaneado passa por leitura automática (OCR).'}</small>
+          <span className="button secondary">Escolher arquivo</span>
+          <input type="file" accept={UPLOAD_ACCEPT} onChange={uploadPdf} disabled={busy || !roles[documentParty]} />
+        </label>
+
+        <div className="upload-divider"><span>ou</span></div>
+
+        <div className="text-option">
+          <div>
+            <strong>Colar um texto</strong>
+            <small>Útil para mensagens, e-mails ou um relato dos fatos.</small>
+          </div>
+          <label className="mini-field">
+            <span>Nome do documento</span>
+            <input
+              value={documentName}
+              onChange={(event) => setDocumentName(event.target.value)}
+              placeholder="Ex.: conversa por e-mail"
+            />
+          </label>
+          <label className="mini-field">
+            <span>Conteúdo</span>
+            <textarea
+              value={documentText}
+              onChange={(event) => setDocumentText(event.target.value)}
+              placeholder={isRental ? 'Cole aqui a conversa ou escreva o que aconteceu.' : 'Cole aqui o texto que faz parte da disputa...'}
+            />
+          </label>
+          <button
+            className="button secondary"
+            disabled={busy || !roles[documentParty] || !documentText.trim()}
+            onClick={addTextDocument}
+          >
+            <FileText size={17} /> Adicionar texto ao caso
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -1708,7 +1864,7 @@ function PartyPosition({
   if (recorded) {
     return (
       <p className="consent-note">
-        Posição {label} registrada
+        {rental ? `Resposta ${label} enviada` : `Posição ${label} registrada`}
         {recorded.waived ? ' (nada a acrescentar).' : '.'}
       </p>
     )
@@ -1716,7 +1872,7 @@ function PartyPosition({
   return (
     <div className="evidence-response">
       <label className="mini-field">
-        <span>Posição {label} nesta rodada</span>
+        <span>{rental ? `Resposta ${label}` : `Posição ${label} nesta rodada`}</span>
         <textarea
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
@@ -1730,7 +1886,7 @@ function PartyPosition({
           className="button secondary compact"
           disabled={busy || !draft.trim()}
           onClick={() => run(
-            'Enviando a sua posição ao gestor...',
+            rental ? 'Enviando a sua resposta...' : 'Enviando a sua posição ao gestor...',
             () => request(
               `/cases/${caseData.id}/conciliation/${latest.round_number || 1}/position`,
               {
@@ -1741,7 +1897,7 @@ function PartyPosition({
             )
           )}
         >
-          Enviar minha posição
+          {rental ? 'Enviar resposta' : 'Enviar minha posição'}
         </button>
         <button
           className="button ghost compact"
@@ -1793,40 +1949,97 @@ function ConciliationActions({
     )
   }
 
+  if (rental) {
+    const parties = ['claimant', 'respondent'].filter((party) => roles[party])
+    const proposal = Boolean(latest.possible_terms?.length)
+    const answered = (party) => agreement.responses?.[party]?.accepted
+    const named = (text, party) => (parties.length > 1 ? `${text} (${caseData[party]})` : text)
+    return (
+      <div className="conciliation-actions">
+        <ProposalPanel round={latest} title="Proposta" />
+        {proposal && !agreement.complete && parties.map((party) => (answered(party) === true ? (
+          <p className="consent-note" key={`accept-${party}`}>
+            <Check size={14} aria-hidden="true" /> {named('Você aceitou esta proposta.', party)} O acordo se fecha quando {caseData[oppositeRole(party)]} aceitar também.
+          </p>
+        ) : (
+          <div className="conciliation-buttons" key={`accept-${party}`}>
+            {answered(party) === undefined && (
+              <button type="button" className="button primary" disabled={busy} onClick={() => answerAgreement(party, true)}>
+                <Handshake size={17} /> {named('Aceitar esta proposta', party)}
+              </button>
+            )}
+            <RefuseProposal
+              party={party}
+              rental
+              refused={answered(party) === false}
+              disabled={busy}
+              onRefuse={(who, reason) => answerAgreement(who, false, reason)}
+            />
+          </div>
+        )))}
+
+        {!agreement.complete && (
+          <RentalRevision
+            caseData={caseData}
+            roles={roles}
+            request={request}
+            run={run}
+            actorHeaders={actorHeaders}
+            busy={busy}
+          />
+        )}
+
+        {!agreement.complete && parties.map((party) => {
+          const other = oppositeRole(party)
+          const position = (
+            <PartyPosition
+              party={party}
+              caseData={caseData}
+              latest={latest}
+              busy={busy}
+              run={run}
+              request={request}
+              actorHeaders={actorHeaders}
+              draft={party === 'claimant' ? claimantResponse : respondentResponse}
+              setDraft={party === 'claimant' ? setClaimantResponse : setRespondentResponse}
+            />
+          )
+          // Com proposta na mesa, aceitar ou recusar vem primeiro. A resposta por
+          // escrito fica recolhida, salvo quando o procedimento espera por ela.
+          const needed = !proposal || latest.party_positions?.[party]
+            || (answered(party) && (answered(other) === false || latest.party_positions?.[other]))
+          return needed ? <div key={party}>{position}</div> : (
+            <details className="memory-details" key={party}>
+              <summary>{named('Responder por escrito, sem aceitar nem recusar', party)}</summary>
+              {position}
+            </details>
+          )
+        })}
+
+        <small className="consent-note">
+          {agreement.complete
+            ? 'Acordo fechado: os dois aceitaram a mesma proposta.'
+            : 'Sem acordo aqui, pode haver outra rodada ou uma proposta final da IA, que também só vale se os dois aceitarem.'}
+        </small>
+      </div>
+    )
+  }
+
   return (
     <div className="conciliation-actions">
-      {latest.kind === 'rental_revision' ? (
-        <div className="round-guidance">
-          <span>Rodada {latest.round_number || rounds.length}</span>
-          <strong>Proposta revisada depois das contestações</strong>
-          <p>Os lançamentos contestados saíram do saldo; os demais valores são os da memória travada. Aceite ou recuse abaixo.</p>
-        </div>
-      ) : (
-        <div className="round-guidance">
-          <span>Rodada {latest.round_number || rounds.length}</span>
-          <strong>
-            {latest.continue_recommended
-              ? `A IA recomenda continuar a negociação`
-              : 'A IA não recomenda repetir a mesma tentativa'}
-          </strong>
-          <p>
-            {latest.continue_recommended
-              ? `${latest.recommended_additional_rounds || 1} rodada(s) adicional(is) parecem úteis. Foco sugerido: ${latest.next_round_focus || 'aproximar as posições ainda negociáveis'}.`
-              : `${latest.stop_reason || 'As posições parecem esgotadas.'} Fatos ou posições novas ainda podem justificar outra rodada.`}
-          </p>
-        </div>
-      )}
-
-      {rental && !agreement.complete && (
-        <RentalRevision
-          caseData={caseData}
-          roles={roles}
-          request={request}
-          run={run}
-          actorHeaders={actorHeaders}
-          busy={busy}
-        />
-      )}
+      <div className="round-guidance">
+        <span>Rodada {latest.round_number || rounds.length}</span>
+        <strong>
+          {latest.continue_recommended
+            ? `A IA recomenda continuar a negociação`
+            : 'A IA não recomenda repetir a mesma tentativa'}
+        </strong>
+        <p>
+          {latest.continue_recommended
+            ? `${latest.recommended_additional_rounds || 1} rodada(s) adicional(is) parecem úteis. Foco sugerido: ${latest.next_round_focus || 'aproximar as posições ainda negociáveis'}.`
+            : `${latest.stop_reason || 'As posições parecem esgotadas.'} Fatos ou posições novas ainda podem justificar outra rodada.`}
+        </p>
+      </div>
 
       {['claimant', 'respondent'].map((party) => roles[party] && (
         <PartyPosition
@@ -1864,7 +2077,6 @@ function ConciliationActions({
         <RefuseProposal
           key={`refuse-${party}`}
           party={party}
-          rental={rental}
           refused={agreement.responses?.[party]?.accepted === false}
           disabled={busy || agreement.responses?.[party]?.accepted === true}
           onRefuse={(who, reason) => answerAgreement(who, false, reason)}
@@ -1874,9 +2086,7 @@ function ConciliationActions({
       <small className="consent-note">
         {agreement.complete
           ? 'Acordo formado: as duas partes aceitaram a mesma proposta.'
-          : rental
-            ? 'O acordo só se forma com o aceite separado de locador e locatário. Sem acordo, pode haver outra rodada ou uma proposta fundamentada da IA, que também só vale se as duas partes a aceitarem.'
-            : 'O acordo só se forma com o aceite separado das duas partes. O gestor, não uma delas, decide se abre outra rodada ou segue ao julgamento.'}
+          : 'O acordo só se forma com o aceite separado das duas partes. O gestor, não uma delas, decide se abre outra rodada ou segue ao julgamento.'}
       </small>
     </div>
   )
@@ -1894,14 +2104,20 @@ function DocumentsCard({
   setEvidenceResponses,
   roles
 }) {
+  const rental = caseData.pathway?.matter_framework_id === RENTAL_EXIT
+  // Na locação, os que esperam a resposta de quem está olhando vêm primeiro.
+  const waiting = new Set(rental
+    ? ['claimant', 'respondent'].filter((party) => roles[party]).flatMap((party) => documentsToAnswer(caseData, party)).map((item) => item.id)
+    : [])
+  const ordered = [...documents].sort((a, b) => waiting.has(b.id) - waiting.has(a.id))
   return (
     <section className="surface documents-card">
       <div className="card-title-row">
         <div>
-          <span className="section-label">Material analisado</span>
+          <span className="section-label">{rental ? 'Documentos' : 'Material analisado'}</span>
           <h3>{documents.length} {documents.length === 1 ? 'documento' : 'documentos'} no caso</h3>
         </div>
-        {locked && <span className="locked-badge"><LockKeyhole size={14} /> Conjunto protegido</span>}
+        {locked && <span className="locked-badge"><LockKeyhole size={14} /> {rental ? 'Documentos travados' : 'Conjunto protegido'}</span>}
       </div>
       <BatchContradictory
         caseData={caseData}
@@ -1912,7 +2128,7 @@ function DocumentsCard({
         actorHeaders={actorHeaders}
       />
       <div className="document-list">
-        {documents.map((document) => (
+        {ordered.map((document) => (
           <DocumentEvidenceItem
             key={document.id}
             document={document}
@@ -1948,6 +2164,8 @@ function DocumentEvidenceItem({
   const [content, setContent] = useState(null)
   const [readError, setReadError] = useState('')
   const purged = Boolean(document.content_purged_at)
+  const rental = caseData.pathway?.matter_framework_id === RENTAL_EXIT
+  const canAnswer = !locked && roles[document.counterparty] && document.response_status === 'pending'
 
   async function toggleContent() {
     if (purged || content !== null) {
@@ -1987,10 +2205,26 @@ function DocumentEvidenceItem({
     }
   }
 
+  const acknowledgement = [
+    `/cases/${caseData.id}/documents/${document.id}/acknowledge`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...actorHeaders(caseData.id, document.counterparty)
+      },
+      body: JSON.stringify({ party: document.counterparty })
+    }
+  ]
+
   function respondToEvidence(responseStatus) {
     return run(
-      'Registrando a manifestação da contraparte...',
-      () => request(
+      rental ? 'Enviando a sua resposta...' : 'Registrando a manifestação da contraparte...',
+      async () => {
+        // Na locação, responder já diz que a pessoa viu o documento: a ciência
+        // é registrada junto, como no "nada a opor" de todos de uma vez.
+        if (rental && !document.acknowledged_at) await request(...acknowledgement)
+        return request(
         `/cases/${caseData.id}/documents/${document.id}/respond`,
         {
           method: 'POST',
@@ -2008,7 +2242,8 @@ function DocumentEvidenceItem({
             )
           })
         }
-      )
+        )
+      }
     )
   }
 
@@ -2022,8 +2257,8 @@ function DocumentEvidenceItem({
                   <span>{materialTypeLabel(document.material_type)}</span>
                 </div>
                 <small>
-                  Apresentado por {partyLabel(document.submitted_by, caseData)}
-                  {' · '}{document.chunks_count} trechos analisáveis
+                  {rental ? `Enviado por ${caseData[document.submitted_by]}` : <>Apresentado por {partyLabel(document.submitted_by, caseData)}
+                  {' · '}{document.chunks_count} trechos analisáveis</>}
                 </small>
                 {document.purpose && <p>{document.purpose}</p>}
                 {document.caption && <p className="evidence-caption">Legenda: “{document.caption}”</p>}
@@ -2040,11 +2275,11 @@ function DocumentEvidenceItem({
 
             <div className="evidence-actions">
               <button type="button" className="button ghost compact" onClick={toggleContent} disabled={busy}>
-                <Eye size={14} /> {open ? 'Ocultar teor' : 'Ler teor'}
+                <Eye size={14} /> {rental ? (open ? 'Fechar o texto' : 'Ler o texto') : (open ? 'Ocultar teor' : 'Ler teor')}
               </button>
               {document.has_original && !purged && (
                 <button type="button" className="button ghost compact" onClick={downloadOriginal} disabled={busy}>
-                  <Download size={14} /> Baixar original
+                  <Download size={14} /> {rental ? 'Abrir o arquivo' : 'Baixar original'}
                 </button>
               )}
             </div>
@@ -2058,50 +2293,44 @@ function DocumentEvidenceItem({
             )}
             {readError && <p className="document-read-error">{readError}</p>}
 
-            <div className="evidence-timeline">
-              <EvidenceState done={Boolean(document.disclosed_at)} label="Disponibilizado" />
-              <EvidenceState done={Boolean(document.acknowledged_at)} label="Ciência confirmada" />
-              <EvidenceState
-                done={document.response_status !== 'pending'}
-                label={responseStatusLabel(document.response_status)}
-              />
-              <EvidenceState done={document.admitted} label="Admitido para decisão" />
-            </div>
+            {rental ? (
+              <p className="evidence-answer">{rentalAnswerLabel(document, caseData)}</p>
+            ) : (
+              <div className="evidence-timeline">
+                <EvidenceState done={Boolean(document.disclosed_at)} label="Disponibilizado" />
+                <EvidenceState done={Boolean(document.acknowledged_at)} label="Ciência confirmada" />
+                <EvidenceState
+                  done={document.response_status !== 'pending'}
+                  label={responseStatusLabel(document.response_status)}
+                />
+                <EvidenceState done={document.admitted} label="Admitido para decisão" />
+              </div>
+            )}
 
-            {!locked && roles[document.counterparty] && !document.acknowledged_at && (
+            {!rental && !locked && roles[document.counterparty] && !document.acknowledged_at && (
               <button
                 className="button secondary compact"
                 disabled={busy}
                 onClick={() => run(
                   `Registrando ciência de ${partyLabel(document.counterparty, caseData)}...`,
-                  () => request(
-                    `/cases/${caseData.id}/documents/${document.id}/acknowledge`,
-                    {
-                      method: 'POST',
-                      headers: {
-                        'Content-Type': 'application/json',
-                        ...actorHeaders(caseData.id, document.counterparty)
-                      },
-                      body: JSON.stringify({ party: document.counterparty })
-                    }
-                  )
+                  () => request(...acknowledgement)
                 )}
               >
                 Confirmar ciência da contraparte
               </button>
             )}
 
-            {!locked && roles[document.counterparty] && document.acknowledged_at && document.response_status === 'pending' && (
+            {canAnswer && (rental || document.acknowledged_at) && (
               <div className="evidence-response">
                 <label className="mini-field">
-                  <span>Manifestação de {partyLabel(document.counterparty, caseData)}</span>
+                  <span>{rental ? `Resposta de ${caseData[document.counterparty]}` : `Manifestação de ${partyLabel(document.counterparty, caseData)}`}</span>
                   <textarea
                     value={evidenceResponses[document.id] || ''}
                     onChange={(event) => setEvidenceResponses({
                       ...evidenceResponses,
                       [document.id]: event.target.value
                     })}
-                    placeholder="Concorde, conteste a interpretação ou apresente sua resposta."
+                    placeholder={rental ? 'Escreva só se quiser explicar ou discordar.' : 'Concorde, conteste a interpretação ou apresente sua resposta.'}
                   />
                 </label>
                 <div>
@@ -2110,38 +2339,48 @@ function DocumentEvidenceItem({
                     disabled={busy || !(evidenceResponses[document.id] || '').trim()}
                     onClick={() => respondToEvidence('answered')}
                   >
-                    Registrar resposta
+                    {rental ? 'Enviar resposta' : 'Registrar resposta'}
                   </button>
                   <button
                     className="button ghost compact"
                     disabled={busy || !(evidenceResponses[document.id] || '').trim()}
                     onClick={() => respondToEvidence('challenged')}
                   >
-                    Contestar
+                    {rental ? 'Não concordo com este documento' : 'Contestar'}
                   </button>
                   <button
                     className="button ghost compact"
                     disabled={busy}
                     onClick={() => respondToEvidence('waived')}
                   >
-                    Renunciar à resposta
+                    {rental ? 'Nada a dizer sobre ele' : 'Renunciar à resposta'}
                   </button>
                 </div>
               </div>
             )}
 
-            {!locked && document.response_status !== 'pending' && !document.admitted && (
+            {!rental && !locked && document.response_status !== 'pending' && !document.admitted && (
               <p className="consent-note">O gestor admite este material. Nenhuma parte faz isso pela outra.</p>
             )}
 
             {document.response_text && (
               <div className="recorded-response">
-                <strong>Resposta da contraparte</strong>
+                <strong>{rental ? `Resposta de ${caseData[document.counterparty]}` : 'Resposta da contraparte'}</strong>
                 <p>{document.response_text}</p>
               </div>
             )}
           </article>
   )
+}
+
+// Situação do documento na locação, em uma frase.
+function rentalAnswerLabel(document, caseData) {
+  const name = caseData[document.counterparty]
+  return {
+    answered: `${name} respondeu.`,
+    challenged: `${name} não concorda com este documento.`,
+    waived: `${name} viu e não tem nada a dizer sobre ele.`
+  }[document.response_status] || `Falta ${name} ver e responder.`
 }
 
 function EvidenceState({ done, label }) {

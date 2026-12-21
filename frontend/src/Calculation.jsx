@@ -59,14 +59,14 @@ export function MemoryTable({ lines = [], sha256, source }) {
 }
 
 // Proposta da rodada: cláusulas e, por baixo, a memória que as sustenta.
-export function ProposalPanel({ round }) {
+export function ProposalPanel({ round, title }) {
   const calculation = round?.calculation
   const terms = round?.possible_terms || []
   if (!terms.length && !calculation) return null
   const removed = calculation?.number_guard?.removed || []
   return (
     <div className="proposal-panel">
-      <span className="section-label">Proposta de acordo · rodada {round.round_number}</span>
+      <span className="section-label">{title || `Proposta de acordo · rodada ${round.round_number}`}</span>
       {terms.length ? (
         <ul className="proposal-terms">{terms.map((term) => <li key={term}>{term}</li>)}</ul>
       ) : (

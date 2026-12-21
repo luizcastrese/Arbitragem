@@ -22,7 +22,7 @@ from app.api.common import (
     _session_user_or_401,
 )
 from app.core.email import build_accept_url, deliver_invitation_email
-from app.core.identifiers import email_reference
+from app.core.identifiers import email_reference, mask_email
 from app.core.terms import TermsNotFound, get_terms
 from app.db.access_repository import (
     accept_invitation,
@@ -33,6 +33,7 @@ from app.db.access_repository import (
     deadline_to_dict,
     get_user_by_token,
     invitation_to_dict,
+    preview_invitation,
     reissue_invitation,
     user_case_ids,
 )
@@ -265,6 +266,36 @@ def resend_invitation(
     )
     db.commit()
     return _invitation_delivery_payload(invitation, token, case)
+
+
+@router.post("/invitations/preview")
+def preview_case_invitation(
+    payload: AcceptInvitationRequest,
+    db: Session = Depends(get_db),
+):
+    """Contexto mínimo do convite para quem abriu o link, antes do login.
+
+    Só diz quem convidou, quem foi convidado, o tipo de caso e uma máscara do
+    e-mail a usar. O link circula por WhatsApp: título, valores e documentos
+    ficam de fora, e só aparecem depois do aceite. POST para o token não
+    parar em log de acesso.
+    """
+    try:
+        invitation = preview_invitation(db, payload.token)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    case = _case_or_404(db, invitation.case_id)
+    names = {"claimant": case.claimant, "respondent": case.respondent}
+    party = invitation.role if invitation.role in names else None
+    pathway = json.loads(case.pathway_json or "{}")
+    return {
+        "role": invitation.role,
+        "inviter_name": names["respondent" if party == "claimant" else "claimant"] if party else None,
+        "invited_name": names.get(party),
+        "matter_framework_id": pathway.get("matter_framework_id"),
+        "email_hint": mask_email(invitation.email),
+        "expires_at": invitation.expires_at.isoformat(),
+    }
 
 
 @router.post("/invitations/accept")

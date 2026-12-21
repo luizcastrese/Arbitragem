@@ -68,6 +68,7 @@ export function AttachChecklist({ documents = [] }) {
 // outra parte de uma vez, em vez de documento por documento.
 export function BatchContradictory({ caseData, roles, busy, run, request, actorHeaders }) {
   const documents = caseData.documents || []
+  const rental = caseData.pathway?.matter_framework_id === RENTAL_EXIT
   const sections = ['claimant', 'respondent']
     .filter((party) => roles[party])
     .map((party) => {
@@ -108,27 +109,27 @@ export function BatchContradictory({ caseData, roles, busy, run, request, actorH
 
   return (
     <div className="batch-card">
-      <div className="attach-title"><FileText size={18} /><strong>Contraditório de uma vez</strong></div>
+      <div className="attach-title"><FileText size={18} /><strong>{rental ? 'Já leu tudo e não discorda de nada?' : 'Contraditório de uma vez'}</strong></div>
       <p>
-        Cada documento do outro lado precisa de ciência e de uma resposta antes da trava. Se você já leu
-        tudo, resolva todos de uma vez; para contestar um documento, use o botão dele logo abaixo.
+        {rental
+          ? 'Responda todos de uma vez. Se discordar de algum, responda esse primeiro, logo abaixo.'
+          : 'Cada documento do outro lado precisa de ciência e de uma resposta antes da trava. Se você já leu tudo, resolva todos de uma vez; para contestar um documento, use o botão dele logo abaixo.'}
       </p>
       {sections.map((section) => (
         <div className="batch-row" key={section.party}>
           <span>
-            {caseData.pathway?.matter_framework_id === RENTAL_EXIT
-              ? caseData[section.party]
-              : section.party === 'claimant' ? 'Reclamante' : 'Reclamada'}:{' '}
-            {section.needsAck.length} sem ciência, {section.needsAnswer.length} sem resposta
+            {rental
+              ? `${section.needsAnswer.length} ${section.needsAnswer.length === 1 ? 'documento espera' : 'documentos esperam'} a resposta de ${caseData[section.party]}`
+              : `${section.party === 'claimant' ? 'Reclamante' : 'Reclamada'}: ${section.needsAck.length} sem ciência, ${section.needsAnswer.length} sem resposta`}
           </span>
           <div>
-            {section.needsAck.length > 0 && (
+            {!rental && section.needsAck.length > 0 && (
               <button type="button" className="button secondary compact" disabled={busy} onClick={() => acknowledgeAll(section)}>
                 <Check size={15} /> Ciente de todos os documentos
               </button>
             )}
             <button type="button" className="button primary compact" disabled={busy} onClick={() => noObjection(section)}>
-              <ThumbsUp size={15} /> Nada a opor
+              <ThumbsUp size={15} /> {rental ? 'Li tudo, nada a contestar' : 'Nada a opor'}
             </button>
           </div>
         </div>
@@ -144,8 +145,9 @@ export function RefuseProposal({ party, refused, disabled, onRefuse, rental = fa
   if (refused) {
     return (
       <p className="consent-note refused-note">
-        <XCircle size={14} aria-hidden="true" /> Você recusou esta proposta. Aguarde o gestor: ele abre uma
-        nova rodada de negociação {rental ? 'ou passa à proposta fundamentada da IA, que também não obriga ninguém.' : 'ou segue para a decisão.'}
+        <XCircle size={14} aria-hidden="true" /> {rental
+          ? 'Você recusou esta proposta. Quando a outra pessoa responder, a Valinor abre nova rodada ou prepara uma proposta final, que também não obriga ninguém.'
+          : 'Você recusou esta proposta. Aguarde o gestor: ele abre uma nova rodada de negociação ou segue para a decisão.'}
       </p>
     )
   }
@@ -160,13 +162,13 @@ export function RefuseProposal({ party, refused, disabled, onRefuse, rental = fa
     <div className="refuse-box" role="group" aria-label="Recusar a proposta">
       <strong>O que acontece se você recusar</strong>
       <ol>
-        <li>A proposta desta rodada deixa de valer para você; o caso não é encerrado.</li>
-        <li>Sua recusa (e o motivo, se você escrever) vira a sua posição na rodada.</li>
+        <li>{rental ? 'O acerto continua aberto. Recusar não encerra nada.' : 'A proposta desta rodada deixa de valer para você; o caso não é encerrado.'}</li>
+        <li>{rental ? 'A outra pessoa vê a sua recusa e o motivo, se você escrever.' : 'Sua recusa (e o motivo, se você escrever) vira a sua posição na rodada.'}</li>
         <li>
-          Quando as duas partes se manifestarem, a IA gestora decide: <strong>nova rodada</strong> de
+          {rental ? 'Quando os dois responderem, vem' : 'Quando as duas partes se manifestarem, a IA gestora decide:'} <strong>nova rodada</strong> de
           negociação, se houver espaço, ou{' '}
           {rental
-            ? <><strong>proposta fundamentada da IA</strong>, que só vale se as duas partes a aceitarem.</>
+            ? <><strong>uma proposta final da IA</strong>, que só vale se os dois aceitarem.</>
             : <><strong>decisão</strong>, sem acordo.</>}
         </li>
       </ol>
@@ -175,7 +177,7 @@ export function RefuseProposal({ party, refused, disabled, onRefuse, rental = fa
         <textarea
           value={reason}
           onChange={(event) => setReason(event.target.value)}
-          placeholder="Ex.: o valor não cobre o seguro cobrado."
+          placeholder={rental ? 'Ex.: a porta já estava assim na entrada.' : 'Ex.: o valor não cobre o seguro cobrado.'}
           maxLength={2000}
         />
       </label>

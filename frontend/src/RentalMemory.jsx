@@ -37,6 +37,12 @@ const EVIDENCE = {
   indeterminado: { label: 'Informação insuficiente', tone: 'missing' }
 }
 
+// Linguagem comum para as chaves de posição do backend.
+const POSITION_LABEL = {
+  incontroverso: 'Os dois concordam', contestado: 'Em discussão', indeterminado: 'Sem valor fechado',
+  aguardando_manifestacao: 'Falta alguém responder', esclarecimento_pendente: 'Pergunta sem resposta'
+}
+
 const POSITION_TONE = {
   incontroverso: 'proven', contestado: 'contested', indeterminado: 'missing',
   esclarecimento_pendente: 'alleged', aguardando_manifestacao: 'neutral'
@@ -54,14 +60,14 @@ const LEGEND = [
 ]
 
 const SCOPES = [
-  ['fato', 'Fato', 'O que aconteceu e os documentos que o provam'],
-  ['interpretacao', 'Interpretação', 'A cláusula ou a norma aplicada ao fato'],
-  ['lancamento', 'Lançamento', 'O valor deste lançamento, como calculado']
+  ['fato', 'O fato', 'O que aconteceu e os documentos que o provam'],
+  ['interpretacao', 'A regra', 'A cláusula ou a lei aplicada ao fato'],
+  ['lancamento', 'O valor', 'O valor deste item, como calculado']
 ]
-const SCOPE_NAME = Object.fromEntries(SCOPES.map(([key, name]) => [key, name.toLowerCase()]))
+const SCOPE_NAME = { fato: 'ao fato', interpretacao: 'à regra', lancamento: 'ao valor' }
 
 const STANCE_TEXT = {
-  concorda: 'concorda', contesta: 'contesta', esclarecer: 'pede esclarecimento', responde: 'responde'
+  concorda: 'concorda', contesta: 'não concorda', esclarecer: 'perguntou', responde: 'responde'
 }
 
 export function brl(value) {
@@ -118,12 +124,12 @@ function Parameters({ line }) {
 }
 
 function Statements({ items, parties, roleOf }) {
-  if (!items.length) return <p className="trace-empty">Nenhuma manifestação sobre este lançamento.</p>
+  if (!items.length) return <p className="trace-empty">Ninguém respondeu sobre este item ainda.</p>
   return <ol className="statement-thread">
     {items.map(item => <li key={item.id} className={item.current === false ? 'stale' : ''}>
       <strong>{parties[item.party]}{roleOf[item.party] ? ` (${roleOf[item.party]})` : ''}</strong>{' '}
       {STANCE_TEXT[item.stance] || item.stance}
-      {item.scope && <> quanto {item.scope === 'interpretacao' ? 'à' : 'ao'} {SCOPE_NAME[item.scope]}</>}
+      {item.scope && <> quanto {SCOPE_NAME[item.scope]}</>}
       <span className="statement-meta"> · {when(item.created_at)}{item.current === false && ' · versão anterior da memória'}</span>
       {item.text && <p>{item.text}</p>}
       {item.document_id && <small>Documento de apoio · {item.document_id}</small>}
@@ -153,8 +159,8 @@ function StatementForm({ line, scenario, view, actingAs, documents, onSubmit, bu
 
   return <form className="statement-form" onSubmit={submit}>
     <fieldset className="segmented">
-      <legend>Sua manifestação como {parties[actingAs]}</legend>
-      {[['concorda', 'Concordo'], ['contesta', 'Contesto'], ['esclarecer', 'Peço esclarecimento'],
+      <legend>O que você acha deste valor? ({parties[actingAs]})</legend>
+      {[['concorda', 'Concordo'], ['contesta', 'Não concordo'], ['esclarecer', 'Quero perguntar'],
         ...(answerable.length ? [['responde', 'Responder']] : [])].map(([key, name]) =>
         <label key={key} className={stance === key ? 'active' : ''}>
           <input type="radio" name={`stance-${line.id}`} value={key} checked={stance === key} onChange={() => setStance(key)} />
@@ -184,8 +190,8 @@ function StatementForm({ line, scenario, view, actingAs, documents, onSubmit, bu
         {documents.map(d => <option key={d.id} value={d.id}>{d.id} · {d.name}</option>)}
       </select>
     </label>
-    <p className="form-note">Concordar com um lançamento não é aceitar a proposta. O aceite é um ato separado.</p>
-    <button className="button primary" disabled={!ready}>Registrar manifestação</button>
+    <p className="form-note">Concordar com um item não é aceitar a proposta.</p>
+    <button className="button primary" disabled={!ready}>Enviar resposta</button>
   </form>
 }
 
@@ -197,20 +203,20 @@ function LineDetail({ line, consolidated, scenario, view, actingAs, documents, o
   const evidence = EVIDENCE[line.status] || EVIDENCE.indeterminado
   return <div className="trace-detail" id={`line-${line.id}`}>
     <header>
-      <span className="section-label">{line.side === 'crédito' ? 'Crédito do locatário' : 'Crédito do locador'} · {line.id}</span>
+      <span className="section-label">{line.side === 'crédito' ? 'A favor do inquilino' : 'A favor do proprietário'} · {line.id}</span>
       <h4>{line.inputs?.description || KIND_LABELS[line.label] || line.label}</h4>
       <div className="trace-tags">
         <Tag tone={evidence.tone}>{evidence.label}</Tag>
-        {consolidated && <Tag tone={POSITION_TONE[consolidated.position]}>{consolidated.position_label}</Tag>}
+        {consolidated && <Tag tone={POSITION_TONE[consolidated.position]}>{POSITION_LABEL[consolidated.position] || consolidated.position_label}</Tag>}
       </div>
     </header>
     <div className="trace-grid">
       <section className="trace-block tone-result">
-        <span className="trace-kind">Resultado determinístico</span>
+        <span className="trace-kind">Como chegamos ao valor</span>
         <strong className="trace-value">{line.display || 'Indeterminado'}</strong>
         <code>{line.formula || 'Fórmula não aplicada: faltam dados.'}</code>
         {consolidated?.impact_if_removed != null && <small>
-          Se este lançamento for afastado, o saldo do locatário muda em {brl(consolidated.impact_if_removed)}
+          Sem este item, o saldo do inquilino muda em {brl(consolidated.impact_if_removed)}
           {!scenario.net_is_final && ' (o saldo ainda não está fechado)'}.
         </small>}
       </section>
@@ -219,17 +225,17 @@ function LineDetail({ line, consolidated, scenario, view, actingAs, documents, o
         <p>{line.issue}</p>
       </section>}
       <section className="trace-block tone-rule">
-        <span className="trace-kind">Regra contratual ou fundamento indicado</span>
+        <span className="trace-kind">Regra do contrato</span>
         <p>{line.inputs?.basis}</p>
       </section>
       <section className="trace-block tone-norm">
-        <span className="trace-kind">Norma de referência</span>
+        <span className="trace-kind">Lei de referência</span>
         <p>{NORMS[rule] || 'Regra geral de encargos'}</p>
       </section>
       <section className="trace-block tone-proven">
-        <span className="trace-kind">Evidências citadas</span>
+        <span className="trace-kind">De onde saiu</span>
         {line.sources.length ? line.sources.map((s, i) => <Quote key={i} source={s} onOpen={openDocument} />)
-          : <p>Nenhum trecho admitido sustenta este lançamento.</p>}
+          : <p>Nenhum trecho dos documentos sustenta este item.</p>}
       </section>
     </div>
     <details className="trace-tech">
@@ -244,7 +250,7 @@ function LineDetail({ line, consolidated, scenario, view, actingAs, documents, o
       </ul>}
     </details>
     <section className="trace-statements">
-      <h5><MessageSquare size={15} aria-hidden="true" /> Manifestações</h5>
+      <h5><MessageSquare size={15} aria-hidden="true" /> Respostas</h5>
       <Statements items={statements} parties={parties} roleOf={roleOf} />
       {canSpeak && actingAs && <StatementForm line={line} scenario={scenario} view={view} actingAs={actingAs}
         documents={documents} onSubmit={onSubmit} busy={busy} questions={questions} parties={parties} />}
@@ -256,20 +262,20 @@ function Totals({ scenario, consolidated }) {
   const t = consolidated?.totals
   return <div className="statement-totals">
     <dl>
-      <div><dt>Créditos do locatário comprovados</dt><dd>{brl(scenario.credits)}</dd></div>
+      <div><dt>A favor do inquilino</dt><dd>{brl(scenario.credits)}</dd></div>
       <div><dt>Devoluções e abatimentos já feitos</dt><dd>{brl(scenario.refunds)}</dd></div>
-      <div><dt>Créditos do locador comprovados</dt><dd>{brl(scenario.debits)}</dd></div>
-      <div><dt>Pagamentos já feitos pelo locatário</dt><dd>{brl(scenario.payments)}</dd></div>
-      <div><dt>Compensação</dt><dd>{scenario.offset == null ? 'Não aplicada' : brl(scenario.offset)}</dd></div>
-      <div className="final"><dt>Saldo final</dt><dd>{scenario.net == null ? 'Não determinável' : brl(scenario.net)}</dd></div>
+      <div><dt>A favor do proprietário</dt><dd>{brl(scenario.debits)}</dd></div>
+      <div><dt>Pagamentos já feitos pelo inquilino</dt><dd>{brl(scenario.payments)}</dd></div>
+      <div><dt>Descontado de um lado e do outro</dt><dd>{scenario.offset == null ? 'Não aplicada' : brl(scenario.offset)}</dd></div>
+      <div className="final"><dt>Saldo final</dt><dd>{scenario.net == null ? 'Em aberto' : brl(scenario.net)}</dd></div>
     </dl>
     {t && <dl className="position-totals">
-      <div className="tone-proven"><dt>Incontroverso</dt><dd>{brl(consolidated.uncontested_balance)}</dd></div>
-      <div className="tone-contested"><dt>Contestado</dt><dd>{brl(t.contestado['crédito'])} a favor · {brl(t.contestado['débito'])} contra</dd></div>
-      <div className="tone-neutral"><dt>Sem manifestação das duas partes</dt><dd>{brl(t.aguardando_manifestacao['crédito'] + t.esclarecimento_pendente['crédito'])} a favor · {brl(t.aguardando_manifestacao['débito'] + t.esclarecimento_pendente['débito'])} contra</dd></div>
-      <div className="tone-missing"><dt>Indeterminado</dt><dd>{consolidated.indeterminate_lines.length} lançamento(s) sem valor fechado</dd></div>
+      <div className="tone-proven"><dt>Os dois concordam</dt><dd>{brl(consolidated.uncontested_balance)}</dd></div>
+      <div className="tone-contested"><dt>Em discussão</dt><dd>{brl(t.contestado['crédito'])} a favor · {brl(t.contestado['débito'])} contra</dd></div>
+      <div className="tone-neutral"><dt>Falta alguém responder</dt><dd>{brl(t.aguardando_manifestacao['crédito'] + t.esclarecimento_pendente['crédito'])} a favor · {brl(t.aguardando_manifestacao['débito'] + t.esclarecimento_pendente['débito'])} contra</dd></div>
+      <div className="tone-missing"><dt>Sem valor fechado</dt><dd>{consolidated.indeterminate_lines.length} item(ns)</dd></div>
     </dl>}
-    <p className="form-note">Valores na perspectiva do locatário: positivo, ele recebe; negativo, ele paga. O saldo do que já é incontroverso serve para negociar e não é proposta.</p>
+    <p className="form-note">Valores do ponto de vista do inquilino: positivo, ele recebe; negativo, ele paga. A soma do que os dois já concordam serve para negociar e não é proposta.</p>
   </div>
 }
 
@@ -283,7 +289,7 @@ function Scenarios({ memory, index, setIndex, view }) {
       <small>{s.premise}</small>
     </button>)}
     <p className="form-note">Os cenários são alternativos: cada um é uma hipótese completa e os valores de um nunca se somam aos de outro.
-      {view && ' Lançamentos que mudam entre cenários estão marcados com ◆.'}</p>
+      {view && ' Os itens que mudam entre cenários estão marcados com ◆.'}</p>
   </div>
 }
 
@@ -378,9 +384,9 @@ function PlainSummary({ scenario, consolidated, parties }) {
   return <div className={`balance-band plain-summary ${scenario.net == null ? 'open' : ''}`} role="status">
     <Scale size={20} aria-hidden="true" />
     <div>
-      <strong>{headline}{contested != null && contested > 0n && <> · {brl(contested)} contestados</>}</strong>
+      <strong>{headline}{contested != null && contested > 0n && <> · {brl(contested)} em discussão</>}</strong>
       <span>{scenario.net == null
-        ? `${scenario.pending.length} pendência(s) impedem o fechamento. Nada foi tratado como zero.`
+        ? `Veja abaixo o que falta. Nada foi tratado como zero.`
         : 'Pela conta deste cenário. É uma proposta: só vale com o aceite expresso das duas partes.'}</span>
     </div>
   </div>
@@ -431,7 +437,7 @@ export default function RentalMemory({ caseData, roles = {}, view, onSubmit, bus
           <small>{KIND_LABELS[item.label] || item.label} · {item.id}</small></span>
         <span className="ledger-tags">
           <Tag tone={(EVIDENCE[item.status] || EVIDENCE.indeterminado).tone}>{(EVIDENCE[item.status] || EVIDENCE.indeterminado).label}</Tag>
-          {p && <Tag tone={POSITION_TONE[p.position]}>{p.position_label}</Tag>}
+          {p && <Tag tone={POSITION_TONE[p.position]}>{POSITION_LABEL[p.position] || p.position_label}</Tag>}
         </span>
         <span className={`ledger-value ${item.result == null || item.issue ? 'pending' : ''}`}>
           {item.side === 'crédito' ? '' : '−'}{item.display || 'Indeterminado'}</span>
@@ -448,17 +454,17 @@ export default function RentalMemory({ caseData, roles = {}, view, onSubmit, bus
     <div className="calc-ui-heading">
       <span className="action-icon"><Calculator size={22} /></span>
       <div>
-        <span className="section-label">Demonstrativo do acerto</span>
+        <span className="section-label">Conta do acerto</span>
         <h3 id="rental-statement-title">De onde vem cada valor</h3>
-        <p>Toque em um lançamento para ver o documento, o trecho, a fórmula e o que cada parte disse sobre ele.</p>
+        <p>Toque em um item para ver de onde ele saiu e dizer se concorda.</p>
       </div>
     </div>
 
     <Scenarios memory={memory} index={index} setIndex={i => { setIndex(i); setSelected(null) }} view={view} />
     <p className="memory-premise"><strong>Premissa do cenário:</strong> {scenario.premise}
-      {scenario.tenant && <> · Locatário: {parties[scenario.tenant]} · Locador: {parties[scenario.tenant === 'claimant' ? 'respondent' : 'claimant']}</>}</p>
+      {scenario.tenant && <> · Inquilino: {parties[scenario.tenant]} · Proprietário: {parties[scenario.tenant === 'claimant' ? 'respondent' : 'claimant']}</>}</p>
 
-    {(roles.claimant && roles.respondent) && <label className="acting-as">Manifestar como
+    {(roles.claimant && roles.respondent) && <label className="acting-as">Responder como
       <select value={actingAs || ''} onChange={e => setActingAs(e.target.value)}>
         <option value="claimant">{parties.claimant}</option>
         <option value="respondent">{parties.respondent}</option>
@@ -466,35 +472,36 @@ export default function RentalMemory({ caseData, roles = {}, view, onSubmit, bus
     </label>}
 
     <div className="trace-switch" role="tablist" aria-label="Navegação">
-      <button type="button" role="tab" aria-selected={mode === 'lines'} className={mode === 'lines' ? 'active' : ''} onClick={() => setMode('lines')}>Da conclusão para a evidência</button>
-      <button type="button" role="tab" aria-selected={mode === 'documents'} className={mode === 'documents' ? 'active' : ''} onClick={() => setMode('documents')}>Da evidência para as conclusões</button>
+      <button type="button" role="tab" aria-selected={mode === 'lines'} className={mode === 'lines' ? 'active' : ''} onClick={() => setMode('lines')}>Por valor</button>
+      <button type="button" role="tab" aria-selected={mode === 'documents'} className={mode === 'documents' ? 'active' : ''} onClick={() => setMode('documents')}>Por documento</button>
     </div>
 
     {mode === 'lines' ? <div className="ledger">
       <div>
-        <h4>Créditos do locatário</h4>
+        <h4>A favor do inquilino</h4>
         <ul className="ledger-list">{credits.map(row)}</ul>
-        {!credits.length && <p className="trace-empty">Nenhum crédito do locatário.</p>}
+        {!credits.length && <p className="trace-empty">Nada a favor do inquilino.</p>}
       </div>
       <div>
-        <h4>Créditos do locador</h4>
+        <h4>A favor do proprietário</h4>
         <ul className="ledger-list">{debits.map(row)}</ul>
-        {!debits.length && <p className="trace-empty">Nenhum crédito do locador.</p>}
+        {!debits.length && <p className="trace-empty">Nada a favor do proprietário.</p>}
       </div>
     </div> : <DocumentsIndex scenario={scenario} onSelectLine={selectLine} focus={focusDoc} />}
 
     <Totals scenario={scenario} consolidated={consolidated} />
-    {scenario.agreement && <div><span className="trace-kind">Acordo de compensação citado</span><Quote source={scenario.agreement} onOpen={openDocument} /></div>}
+    {scenario.agreement && <div><span className="trace-kind">Cláusula que permite descontar</span><Quote source={scenario.agreement} onOpen={openDocument} /></div>}
 
     {!!scenario.pending.length && <div className="pending-list tone-missing">
       <h4>O que falta para fechar o saldo</h4>
       <ul>{scenario.pending.map(p => <li key={p}>{p}</li>)}</ul>
+      {scenario.pending.some(p => /compensa/i.test(p)) && <p>Há valores para os dois lados, mas nenhum documento diz que um pode ser descontado do outro. Sem isso, a Valinor mostra cada valor e não propõe um saldo único.</p>}
     </div>}
 
     <details className="trace-legend">
       <summary>Como ler as marcações</summary>
       <ul>{LEGEND.map(([tone, name, hint]) => <li key={tone}><Tag tone={tone}>{name}</Tag> {hint}</li>)}</ul>
-      <p>Rastreabilidade não garante correção: ela permite conferir. Se um trecho não sustenta o que se afirma, conteste o lançamento.</p>
+      <p>Mostrar a fonte não garante que o valor está certo: permite conferir. Se um trecho não sustenta o que se afirma, diga que não concorda.</p>
     </details>
     <details className="trace-tech memory-foot">
       <summary>Detalhes técnicos (versão do método e hashes)</summary>
