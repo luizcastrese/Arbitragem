@@ -215,8 +215,9 @@ async def _upload(
     if legible and reading.unread_pages:
         # Leitura parcial nunca passa como leitura completa.
         warning = (
-            "Parte do arquivo ficou sem texto e não entra na análise: "
-            f"página(s) {_pages(reading.unread_pages)}."
+            "Parte do arquivo não foi lida e não entra na análise: "
+            f"página(s) {_pages(reading.unread_pages)}, digitalizada(s) sem texto "
+            "legível ou em branco."
         )
         if reading.skipped_pages:
             warning += (

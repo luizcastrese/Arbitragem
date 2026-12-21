@@ -237,3 +237,36 @@ def test_text_pdf_with_a_small_logo_does_not_go_through_ocr(fake_ocr):
     page.insert_text((20, 80), "Contrato de locação residencial")
     reading = reader.read_upload("contrato.pdf", document.tobytes(), "")
     assert reading.text_source == "texto" and not fake_ocr
+
+
+def _photo_page_with_caption(caption="Foto 3: banheiro social, box trincado"):
+    document = pymupdf.open()
+    page = document.new_page(width=420, height=300)
+    page.insert_image(pymupdf.Rect(0, 0, 420, 260), stream=_picture())
+    page.insert_text((20, 285), caption)
+    return document.tobytes()
+
+
+def test_ocr_never_drops_the_embedded_caption_of_a_photo_page(fake_ocr):
+    reading = reader.read_upload("fotos.pdf", _photo_page_with_caption(), "")
+    assert reading.ocr_pages == [1]
+    assert "Foto 3: banheiro social, box trincado" in reading.content
+    assert PHRASE in reading.content
+
+
+def test_scanned_page_left_with_only_its_header_is_reported_as_unread(client, no_ocr):
+    case_id = create_case(client)["id"]
+    response = _upload(client, case_id, "fotos.pdf", _photo_page_with_caption(), "application/pdf")
+    assert response.status_code == 201, response.text
+    body = response.json()
+    # O cabeçalho entra, mas o corpo digitalizado não: a leitura é parcial.
+    assert body["text_source"] == "texto" and body["unread_pages"] == [1]
+    assert body["warning"] and "página(s) 1" in body["warning"]
+
+
+def test_header_page_past_the_ocr_limit_is_marked_and_warned(monkeypatch, fake_ocr):
+    monkeypatch.setattr(reader, "OCR_MAX_PAGES", 0)
+    reading = reader.read_upload("fotos.pdf", _photo_page_with_caption(), "")
+    assert reading.unread_pages == [1] and reading.skipped_pages == [1]
+    assert "Foto 3: banheiro social" in reading.content
+    assert "limite de páginas com OCR atingido" in reading.content

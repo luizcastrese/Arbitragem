@@ -246,6 +246,7 @@ h1, h2, h3, p { margin-top: 0; }
 .invite-banner div { display: grid; gap: 3px; }
 .invite-banner strong { font-size: 14px; }
 .invite-banner span { color: var(--muted); font-size: 12.5px; }
+.invite-banner div.invite-banner-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 
 .workspace {
   display: grid;
@@ -971,6 +972,8 @@ pre { max-height: 430px; overflow: auto; margin: 0; padding: 15px; color: #dce8d
   .auth-switch { position: static; justify-self: start; }
   .invite-banner { grid-template-columns: auto 1fr; }
   .invite-banner .button { grid-column: 1 / -1; }
+  .invite-banner div.invite-banner-actions { grid-column: 1 / -1; justify-content: stretch; }
+  .invite-banner-actions .button { flex: 1 1 auto; }
   .party-response-grid .full { grid-column: auto; }
   .submission-context .full { grid-column: auto; }
   .field.full, .form-actions { grid-column: auto; }

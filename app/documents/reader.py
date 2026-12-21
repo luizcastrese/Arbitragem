@@ -118,6 +118,22 @@ def _looks_scanned(page, text: str) -> bool:
     return covered / area >= SCAN_COVERAGE
 
 
+def _normalized(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def _merge_ocr(embedded: str, scanned: str) -> str:
+    """Junta o texto embutido ao do OCR sem perder nenhum dos dois.
+
+    O OCR lê a página inteira; o texto embutido (legenda, cabeçalho) só é
+    dispensado quando o OCR já o reproduz.
+    """
+    embedded, scanned = embedded.strip(), scanned.strip()
+    if not embedded or _normalized(embedded) in _normalized(scanned):
+        return scanned
+    return f"{embedded}\n\n[Texto lido por OCR]\n{scanned}"
+
+
 def _image_size(data: bytes, media_type: str) -> tuple[int, int]:
     """Largura e altura lidas do cabeçalho, sem decodificar a imagem."""
     if media_type == PNG:
@@ -154,25 +170,29 @@ def read_pdf(data: bytes, caption: str = "") -> Reading:
     pages, ocr_pages, unread, skipped, attempts, legible = [], [], [], [], 0, False
     for number, page in enumerate(document, start=1):
         text = page.get_text("text")
+        body_read = True
         if _looks_scanned(page, text):
             # O limite conta tentativas, não acertos: páginas em branco também
             # custam uma passada de OCR.
+            scanned = None
             if attempts < OCR_MAX_PAGES and ocr_available():
                 attempts += 1
                 scanned = _try_ocr(page)
-                # O OCR lê a página inteira, cabeçalho incluído: fica com ele
-                # quando rende mais texto que o embutido.
-                if _legible(scanned) and len(scanned.strip()) > len(text.strip()):
-                    text = scanned
-                    ocr_pages.append(number)
             elif ocr_available():
                 skipped.append(number)
-        if not text.strip():
+            if _legible(scanned):
+                ocr_pages.append(number)
+                text = _merge_ocr(text, scanned)
+            else:
+                # Sem OCR legível, o corpo da página escaneada ficou de fora,
+                # mesmo que sobre um cabeçalho ou uma legenda embutida.
+                body_read = False
+        if not body_read or not text.strip():
             unread.append(number)
         legible = legible or bool(text.strip())
         marker = f"--- Page {number} (OCR) ---" if number in ocr_pages else f"--- Page {number} ---"
-        if number in skipped and not text.strip():
-            text = "[Página não lida: limite de páginas com OCR atingido.]"
+        if number in skipped:
+            text = "\n".join(filter(None, [text.strip(), "[Página não lida: limite de páginas com OCR atingido.]"]))
         pages.append(f"\n{marker}\n{text}")
     body = "\n".join(pages).strip()
     if not legible:

@@ -315,10 +315,16 @@ export default function App() {
     }), { key: 'accept-invite' })
     // Sem e-mail confirmado o aceite é recusado e o convite continua guardado.
     if (!accepted) return
+    clearInvite()
+    if (accepted.case_id) await loadCases(accepted.case_id)
+  }
+
+  // Convite vencido, revogado ou já usado: quem recebeu pode descartá-lo, para
+  // o aviso não voltar a cada visita.
+  function clearInvite() {
     try { window.localStorage.removeItem('valinor.invite') } catch { /* sem armazenamento local */ }
     setInviteToken('')
     window.history.replaceState({}, '', window.location.pathname)
-    if (accepted.case_id) await loadCases(accepted.case_id)
   }
 
   async function loadCase(caseId) {
@@ -832,11 +838,14 @@ export default function App() {
                   ? `Antes, confirme o e-mail ${user.email} pelo link que enviamos. Depois, volte aqui e aceite o convite: ele fica guardado neste navegador.`
                   : 'Vincule o caso à sua conta para acessar o papel que foi atribuído.'}</span>
             </div>
-            {user ? (
-              <button type="button" className="button primary" onClick={acceptPendingInvite} disabled={isPending('accept-invite')}>Aceitar convite</button>
-            ) : (
-              <button type="button" className="button primary" onClick={() => openAuth('login')}>Entrar para aceitar</button>
-            )}
+            <div className="invite-banner-actions">
+              {user ? (
+                <button type="button" className="button primary" onClick={acceptPendingInvite} disabled={isPending('accept-invite')}>Aceitar convite</button>
+              ) : (
+                <button type="button" className="button primary" onClick={() => openAuth('login')}>Entrar para aceitar</button>
+              )}
+              <button type="button" className="button ghost" onClick={clearInvite} disabled={isPending('accept-invite')}>Descartar convite</button>
+            </div>
           </div>
         )}
 
