@@ -105,8 +105,16 @@ def _lock_manifest_now(db: Session, case):
             return case_to_dict(case)["locked_manifest"]
         raise HTTPException(status_code=409, detail="Trava do manifesto já em andamento")
 
+    # A reivindicação releu o caso. Um aceite que caiu entre a conferência acima
+    # e ela (retirada, troca de inquilino) não pode ser travado.
+    case_data = case_to_dict(case)
+    if not case_data["consent"]["complete"]:
+        release_processing(db, case, "draft")
+        db.commit()
+        raise HTTPException(status_code=409, detail="A adesão mudou. As duas partes precisam confirmar de novo.")
+
     try:
-        manifest = lock_case_manifest(case_to_dict(case))
+        manifest = lock_case_manifest(case_data)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     persist_manifest(db, case, manifest)

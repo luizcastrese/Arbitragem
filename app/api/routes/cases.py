@@ -432,11 +432,15 @@ def set_rental_roles(
     pathway = json.loads(case.pathway_json or "{}")
     if not non_binding_only(pathway):
         raise HTTPException(status_code=422, detail="Este caso não é um acerto de locação.")
-    if case.manifest_locked:
-        raise HTTPException(status_code=409, detail="Os papéis não mudam depois que a conta começou.")
+    started = HTTPException(status_code=409, detail="Os papéis não mudam depois que a conta começou.")
+    if case.manifest_locked or case.status != "draft":
+        raise started
     if pathway.get("tenant_party") != payload.tenant_party:
         other = "respondent" if payload.party == "claimant" else "claimant"
-        if declare_tenant(db, case, payload.party, payload.tenant_party, reset=other):
+        dropped = declare_tenant(db, case, payload.party, payload.tenant_party, reset=other)
+        if dropped is None:
+            raise started
+        if dropped:
             create_notification(
                 db,
                 case.id,
@@ -459,7 +463,7 @@ def set_case_consent(
     case = _case_or_404(db, case_id)
     _require_actor(db, case, x_actor_token, payload.party)
     _assert_procedure_open(case)
-    if case.manifest_locked:
+    if case.manifest_locked or case.status == "locking":
         raise HTTPException(
             status_code=409,
             detail="O consentimento não pode ser alterado após a trava do processo",

@@ -94,3 +94,48 @@ def test_roles_only_exist_in_rental_cases(client):
     other = client.post("/cases", json=dict(title="Serviço", claimant="Ana", respondent="Luís")).json()
     CASE_CREDENTIALS[other["id"]] = other["access_credentials"]
     assert _roles(client, other["id"], "claimant", "claimant").status_code == 422
+
+
+def test_nothing_changes_while_the_documents_are_being_read(client, monkeypatch):
+    """A leitura demora; papéis e aceite não podem mudar no meio dela."""
+    key = _create(client, tenant_party="claimant")["id"]
+    seen = {}
+    real = rental.reconcile
+
+    def during_reading(scenario, declared):
+        seen["status"] = client.get(f"/cases/{key}").json()["status"]
+        seen["roles"] = _roles(client, key, "respondent", "respondent").status_code
+        seen["consent"] = client.post(f"/cases/{key}/consent", headers=actor_headers(key, "claimant"),
+                                      json=dict(party="claimant", accepted=False)).status_code
+        return real(scenario, declared)
+
+    monkeypatch.setattr(rental, "reconcile", during_reading)
+    memory = _lock(client, monkeypatch, key, "claimant")
+    assert seen == {"status": "locking", "roles": 409, "consent": 409}
+    assert memory["declared_tenant"] == "claimant"
+
+
+def test_lock_stops_if_consent_drops_just_before_it_starts(client, monkeypatch):
+    from app.api import steward
+    key = _create(client, tenant_party="claimant")["id"]
+    real = steward.claim_case_stage
+
+    def swap_first(db, case, stage, **kwargs):
+        if stage == "lock":
+            monkeypatch.setattr(steward, "claim_case_stage", real)
+            assert _roles(client, key, "respondent", "respondent").status_code == 200
+        return real(db, case, stage, **kwargs)
+
+    monkeypatch.setattr(steward, "claim_case_stage", swap_first)
+    accept_procedure(client, key)
+    doc = client.post(f"/cases/{key}/documents/text", headers=actor_headers(key, "claimant"),
+                      json=dict(name="extrato.txt", content=TEXT, submitted_by="claimant",
+                                material_type="evidence", purpose="Caução"))
+    complete_contradictory(client, key, doc.json()["document"]["id"])
+    try:
+        declare_submissions_ready(client, key)
+    except AssertionError:
+        pass  # a última declaração dispara a trava, que agora recusa
+    saved = client.get(f"/cases/{key}").json()
+    assert saved["status"] == "draft" and not saved["locked_manifest"]
+    assert not saved["consent"]["complete"]

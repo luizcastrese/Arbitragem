@@ -622,11 +622,28 @@ def record_withdrawal(
     return get_case(db, case.id)
 
 
-def declare_tenant(db: Session, case: Case, party: str, tenant_party: str, reset: str) -> bool:
-    """Troca o inquilino declarado. Devolve se o aceite de `reset` caiu."""
+def declare_tenant(
+    db: Session, case: Case, party: str, tenant_party: str, reset: str
+) -> Optional[bool]:
+    """Troca o inquilino declarado. Devolve se o aceite de `reset` caiu, ou
+    None se a trava já começou.
+
+    O UPDATE é condicional ao rascunho: a leitura dos documentos demora, e uma
+    troca no meio dela deixaria a conta travada com o papel antigo.
+    """
     pathway = _json_load(case.pathway_json) or {}
     pathway["tenant_party"] = tenant_party
-    case.pathway_json = json.dumps(pathway, ensure_ascii=False)
+    claimed = db.query(Case).filter(
+        Case.id == case.id, Case.status == "draft", Case.manifest_locked.is_(False)
+    ).update(
+        {Case.pathway_json: json.dumps(pathway, ensure_ascii=False),
+         Case.row_version: Case.row_version + 1},
+        synchronize_session=False,
+    )
+    if not claimed:
+        db.rollback()
+        return None
+    db.refresh(case)
     dropped = bool(getattr(case, f"{reset}_consent"))
     if dropped:
         for field in ("consent", "consent_at", "terms_version", "terms_sha256"):
