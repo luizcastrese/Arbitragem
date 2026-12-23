@@ -66,6 +66,22 @@ class RentalRolesRequest(BaseModel):
         return value
 
 
+class OffsetAuthorizationRequest(BaseModel):
+    """Autorização para descontar os débitos da caução. O hash é o do texto
+    exibido: se ele mudou, a parte lê de novo antes de autorizar."""
+
+    party: Optional[str] = None
+    authorized: bool
+    statement_sha256: Optional[str] = Field(default=None, max_length=64)
+
+    @field_validator("party")
+    @classmethod
+    def must_be_a_party(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and value not in {"claimant", "respondent"}:
+            raise ValueError("party must be claimant or respondent")
+        return value
+
+
 class AcceptInvitationRequest(BaseModel):
     token: str = Field(min_length=20, max_length=300)
 

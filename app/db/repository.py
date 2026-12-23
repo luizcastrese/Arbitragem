@@ -622,6 +622,45 @@ def record_withdrawal(
     return get_case(db, case.id)
 
 
+def authorize_offset(
+    db: Session, case: Case, party: str, statement: Optional[str], statement_sha256: Optional[str]
+) -> bool:
+    """Grava (ou retira, sem `statement`) a autorização de uma parte para
+    descontar os débitos da caução. False se a trava já começou.
+
+    O caso é relido sob a trava da linha: as duas partes podem autorizar ao
+    mesmo tempo e uma não pode apagar a outra.
+    """
+    db.query(Case).filter(Case.id == case.id).with_for_update().first()
+    db.refresh(case)
+    pathway = _json_load(case.pathway_json) or {}
+    given = dict(pathway.get("offset_authorization") or {})
+    if bool(given.get(party)) == bool(statement) and case.status == "draft":
+        db.rollback()
+        return True
+    given.pop(party, None)
+    if statement:
+        given[party] = {"authorized_at": datetime.now(timezone.utc).isoformat(),
+                        "statement": statement, "statement_sha256": statement_sha256}
+    pathway["offset_authorization"] = given
+    claimed = db.query(Case).filter(
+        Case.id == case.id, Case.status == "draft", Case.manifest_locked.is_(False),
+        Case.row_version == case.row_version,
+    ).update(
+        {Case.pathway_json: json.dumps(pathway, ensure_ascii=False),
+         Case.row_version: Case.row_version + 1},
+        synchronize_session=False,
+    )
+    if not claimed:
+        db.rollback()
+        return False
+    db.refresh(case)
+    append_audit(db, case, "rental_offset_authorized" if statement else "rental_offset_withdrawn",
+                 {"party": party, "statement_sha256": statement_sha256, "complete": len(given) == 2})
+    db.commit()
+    return True
+
+
 def declare_tenant(
     db: Session, case: Case, party: str, tenant_party: str, reset: str
 ) -> Optional[bool]:
@@ -633,6 +672,10 @@ def declare_tenant(
     """
     pathway = _json_load(case.pathway_json) or {}
     pathway["tenant_party"] = tenant_party
+    # O aceite de `reset` cai, e com ele a autorização de desconto que ele deu.
+    if (pathway.get("offset_authorization") or {}).get(reset):
+        pathway["offset_authorization"] = {
+            k: v for k, v in pathway["offset_authorization"].items() if k != reset}
     claimed = db.query(Case).filter(
         Case.id == case.id, Case.status == "draft", Case.manifest_locked.is_(False)
     ).update(
@@ -887,6 +930,9 @@ def record_consent(
         # escolha cai junto. `None` mantém a escolha anterior.
         if not accepted:
             pathway = clear_election(pathway, party)
+            if (pathway.get("offset_authorization") or {}).get(party):
+                pathway["offset_authorization"] = {
+                    k: v for k, v in pathway["offset_authorization"].items() if k != party}
         elif elects_arbitration is not None:
             pathway = record_election(
                 pathway,

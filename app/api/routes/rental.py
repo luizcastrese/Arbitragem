@@ -20,11 +20,12 @@ from app.api.background import _issue_decision_record_safely
 from app.api.steward import _conduct_steward
 from app.api.common import _assert_procedure_open, _case_or_404, _require_actor, _require_case_view
 from app.core.hashing import sha256_text
-from app.db.repository import add_rental_statement, append_audit, case_to_dict, get_case, get_document
+from app.db.repository import add_rental_statement, append_audit, authorize_offset, case_to_dict, get_case, get_document
 from app.db.session import get_db
 from app.domain.rental_dispute import (
     CHECKLIST,
     LINE,
+    OFFSET_STATEMENT,
     closed_reason,
     dispute_view,
     is_rental,
@@ -34,7 +35,7 @@ from app.domain.rental_dispute import (
     validate_line_statement,
 )
 from app.domain.jobs import RUNNING
-from app.schemas import RentalStatementRequest, RevisedProposalRequest
+from app.schemas import OffsetAuthorizationRequest, RentalStatementRequest, RevisedProposalRequest
 
 router = APIRouter()
 
@@ -94,6 +95,36 @@ def get_dispute(
     _require_case_view(db, case, x_session_token)
     data = _case_data(case)
     _require_rental(data)
+    return dispute_view(data, data["rental_statements"])
+
+
+@router.post("/cases/{case_id}/rental/offset")
+def set_offset_authorization(
+    case_id: str,
+    payload: OffsetAuthorizationRequest,
+    x_actor_token: str = Header(default=""),
+    db: Session = Depends(get_db),
+):
+    """Autoriza (ou retira) o desconto dos débitos na caução, antes da trava.
+
+    Supre a falta de cláusula no contrato. Só produz efeito com as duas partes
+    e não equivale a reconhecer débito nem a aceitar proposta.
+    """
+    case = _case_or_404(db, case_id)
+    party, _ = _party(db, case, x_actor_token, payload.party)
+    _assert_procedure_open(case)
+    data = _case_data(case)
+    _require_rental(data)
+    if payload.authorized:
+        if not data["consent"][party]["accepted"]:
+            raise HTTPException(status_code=409, detail="Confirme a sua participação antes de autorizar o desconto.")
+        if payload.statement_sha256 != sha256_text(OFFSET_STATEMENT):
+            raise HTTPException(status_code=409, detail="O texto da autorização mudou. Atualize a tela e leia de novo.")
+    if not authorize_offset(db, case, party, OFFSET_STATEMENT if payload.authorized else None,
+                            sha256_text(OFFSET_STATEMENT)):
+        raise HTTPException(status_code=409, detail="A autorização não muda depois que a conta começou. Atualize a tela.")
+    db.expire_all()
+    data = _case_data(get_case(db, case_id))
     return dispute_view(data, data["rental_statements"])
 
 

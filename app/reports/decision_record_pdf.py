@@ -177,6 +177,9 @@ def _balance(record: Dict[str, Any], roles: Dict[str, str]) -> List[str]:
                 "<p class=\"muted\">Saldo só do que as duas partes já reconhecem: "
                 f"{_e(format_money(consolidated.get('uncontested_balance') or 0, 'BRL'))}</p>"
             )
+        if (scenario.get("agreement") or {}).get("kind") == "authorization":
+            parts.append('<p class="muted">Desconto dos débitos na caução: autorizado pelas duas partes '
+                         'neste caso, antes da trava dos documentos.</p>')
         for issue in scenario.get("pending") or []:
             parts.append(f'<p class="muted">Pendente: {_e(issue)}</p>')
     return parts

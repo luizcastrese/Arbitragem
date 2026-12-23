@@ -3,7 +3,7 @@ from pydantic import Field
 
 from app.core.canonical import canonical_hash
 from app.core.hashing import sha256_text
-from app.domain.rental_ledger import Model, Scenario, calculate, evidence
+from app.domain.rental_ledger import Model, Scenario, authorization, calculate, evidence
 from app.llm.errors import LLMError
 from app.llm.registry import execution_policy_for, generate_structured
 
@@ -32,8 +32,10 @@ de juros simples exatamente como escrita, em pontos-base, com interest_period di
 ou ano conforme o texto (1% ao mês = 100 e mês), fine_bps multa única, adjustment_bps
 variação acumulada contratual documentada com index, em pontos-base. Não converta taxa
 de um período para outro. Não estime taxa legal. Preencha offset_agreement só com acordo
-expresso entre as partes sobre compensação de créditos líquidos vencidos, sem
-impedimentos. Use indeterminado se faltar prova. Contestações não resolvidas impedem
+expresso entre as partes que permita compensar, abater, descontar ou deduzir débitos
+da caução, sem impedimentos, citando a frase inteira, com a palavra caução ou garantia
+quando houver. Se não houver, deixe vazio: a falta dessa cláusula não é lacuna para
+pending, porque o servidor a confere. Use indeterminado se faltar prova. Contestações não resolvidas impedem
 fechamento."""
 
 
@@ -83,7 +85,7 @@ def extract(manifest, case):
     declared = (manifest.get("pathway") or {}).get("tenant_party")
     scenarios = [reconcile(s, declared) for s in reading.scenarios]
     memory = dict(execution=execution, parameters=Reading(scenarios=scenarios).model_dump(mode="json"),
-                  scenarios=[calculate(s, pool) for s in scenarios])
+                  scenarios=[calculate(s, pool, authorization(manifest)) for s in scenarios])
     if declared:
         memory["declared_tenant"] = declared
         memory["read_tenants"] = [s.tenant for s in reading.scenarios]

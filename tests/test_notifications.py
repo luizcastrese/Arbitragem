@@ -473,6 +473,8 @@ RULE_MATRIX = [
     ("conciliation_agreement_completed", {}, {"cliente@example.com", "empresa@example.com"}, "Acordo"),
     ("submission_ready", {"party": "respondent", "ready": True}, {"cliente@example.com"}, "encerrou"),
     ("submission_ready", {"party": "respondent", "ready": False}, set(), None),
+    ("rental_offset_authorized", {"party": "claimant", "complete": False}, {"empresa@example.com"}, "desconto"),
+    ("rental_offset_authorized", {"party": "claimant", "complete": True}, set(), None),
     ("response_submitted", {"party": "respondent"}, {"cliente@example.com"}, "respondeu"),
     ("attestation_issued", {"contest_window_ends_utc": FUTURE}, {"cliente@example.com", "empresa@example.com"}, "recurso"),
     ("decision_record_issued", {"outcome_kind": "agreement"}, {"cliente@example.com", "empresa@example.com"}, "acordo"),

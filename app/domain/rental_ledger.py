@@ -11,11 +11,25 @@ from app.core.canonical import canonical_hash
 from app.core.hashing import sha256_text
 from app.domain.calculation import format_brl
 
-VERSION = "locacao-2"
+VERSION = "locacao-3"
 # Encargos por competência: início e fim derivam do mês e das chaves, não do texto.
 DERIVED = {"aluguel", "ordinário", "extraordinário", "IPTU", "água", "energia", "gás", "outro"}
 PERIODS = {"dia": 1, "mês": 30, "ano": 365}
 MONTHS = "janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro"
+MONTH_NAMES = [rf"{name[:3]}(?:{name[3:]})?" for name in
+               ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
+                "agosto", "setembro", "outubro", "novembro", "dezembro")]
+# Cláusula que deixa um valor ser descontado do outro. "Compensação" e
+# "abatimento" bastam; os verbos comuns só valem quando o trecho fala da caução.
+OFFSET = re.compile(r"\b(?:compensa|abatimento)", re.I)
+OFFSET_VERB = (r"(?:abat(?:e|i)|descont(?:a|e)|dedu[zç]|"
+               r"(?:utiliz|usad|empreg|aplicad)\w*[^.;]{0,80}\b(?:quita|paga|cobr|sald|ressarc|repar))")
+DEPOSIT = re.compile(r"\bcauç|\bcauc|\bgarantia|\bdepósito", re.I)
+# "vedada a compensação", "a caução não poderá ser utilizada para pagar aluguel".
+NO_OFFSET = re.compile(
+    r"\b(?:vedad|proibid|defes)[oa]s?\b[^.;]{0,60}\b(?:compens|abat|descont|dedu[zç]|utiliz|uso\b)"
+    r"|\bnão\s+(?:se\s+)?(?:pod|ser|é\b|haver|admit|permit|caber|cabe)\w*\s+(?:[^\W\d]+\s+){0,3}"
+    r"(?:compens|abat|descont|dedu[zç]|utiliz|usad|empreg|aplicad)", re.I)
 # Separa trechos citados para que nenhum valor, taxa ou período se forme na emenda.
 JOIN = "\n¶\n"
 UNITS = {
@@ -122,12 +136,53 @@ def percent(value):
     return re.escape(token) + (r"(?:,0+)?" if "," not in token else "0*") + r"\s*%"
 
 
+def written(day, text):
+    """A data consta do trecho? 10/01/2023, 10/1/2023, 10.01.2023, 10/01/23,
+    2023-01-10, "10 de janeiro de 2023" e "1º de janeiro de 2023"."""
+    d, m, y = day.day, day.month, day.year
+    year = rf"(?:{y}|{y // 1000}\.{y % 1000:03})"
+    numeric = "|".join(rf"0?{d}{sep}0?{m}{sep}(?:{y}|{y % 100:02})" for sep in ("/", r"\.", "-"))
+    name = MONTH_NAMES[m - 1].replace("ç", "[çc]")
+    words = rf"0?{d}\s*[ºo°ª]?\s*(?:\([^)]{{0,30}}\)\s*)?de\s+{name}\s+(?:de|do\s+ano\s+de)\s+{year}"
+    return bool(re.search(rf"(?<!\d)(?<!\d[/.-])(?:{day.isoformat()}|{numeric}|{words})(?![\d/]|[.-]\d)",
+                          text, re.I))
+
+
+def money(value):
+    """Formas escritas de um valor. Sem centavos ("R$ 6.000", "6.000 reais") só
+    quando ele é redondo e a moeda está escrita: um número solto não prova valor."""
+    whole, cents = divmod(value, 100)
+    grouped = f"{whole:,}".replace(",", ".")
+    units = rf"(?:{whole}|{re.escape(grouped)})"
+    forms = rf"(?<![\d.,-]){units},{cents:02}(?!\d)(?!\s*%)"
+    if cents == 0:
+        # "R$ 6 mil" não é R$ 6; "R$ 6.000,50" não é R$ 6.000.
+        end = r"(?!\d|[.,]\d)(?!\s*(?:\([^)]{0,80}\)\s*)?(?:%|mil\b|milh))"
+        forms += rf"|R\s*\$\s*{units}{end}|(?<![\d.,-]){units}\s+(?:\([^)]{{0,80}}\)\s*)?reais\b"
+    return f"(?:{forms})"
+
+
+def allows_offset(quote):
+    if NO_OFFSET.search(quote):
+        return False
+    return bool(OFFSET.search(quote) or (DEPOSIT.search(quote) and re.search(r"\b" + OFFSET_VERB, quote, re.I)))
+
+
+def authorization(manifest):
+    """Autorização das duas partes para descontar os débitos da caução, dada no
+    caso e congelada no manifesto. None se faltar qualquer uma."""
+    given = (manifest.get("pathway") or {}).get("offset_authorization") or {}
+    if not all(given.get(party) for party in ("claimant", "respondent")):
+        return None
+    return {"kind": "authorization", "parties": {p: given[p] for p in ("claimant", "respondent")}}
+
+
 def check_values(obj, text):
     skip = {"months", "interest_bps"}
     if isinstance(obj, Item):
         if obj.kind in DERIVED:
             skip |= {"start", "end"}
-        if obj.due and not (obj.due.isoformat() in text or obj.due.strftime("%d/%m/%Y") in text):
+        if obj.due and not written(obj.due, text):
             # Dia do mês só vale para competência mensal, no mês dela ou no seguinte.
             require(obj.kind in DERIVED and obj.start and
                     (obj.due.year*12 + obj.due.month) - (obj.start.year*12 + obj.start.month) in (0, 1),
@@ -146,7 +201,7 @@ def check_values(obj, text):
         if obj.index:
             require(obj.index.casefold() in text.casefold(), "Comprovar índice contratual")
         if obj.convention == "30":
-            require(re.search(r"\b30\s+dias\b", text, re.I), "Comprovar divisor de 30 dias")
+            require(re.search(r"\b(?:30|trinta)\s+(?:\([^)]{0,20}\)\s*)?dias\b", text, re.I), "Comprovar divisor de 30 dias")
         if obj.kind == "IPTU" and obj.allocation == "locatário":
             require("iptu" in text.casefold(), "Comprovar cláusula de IPTU")
         if obj.depreciation_bps is not None:
@@ -157,16 +212,15 @@ def check_values(obj, text):
         if key in skip:
             continue
         if isinstance(value, date):
-            require(value.isoformat() in text or value.strftime("%d/%m/%Y") in text,
+            require(written(value, text),
                     f"Comprovar data de {key}")
         if type(value) is not int:
             continue
-        plain = f"{value//100},{value%100:02}"
         if key.endswith("_bps"):
-            pattern = percent(value)
+            pattern = r"(?<![\d.,-])" + percent(value) + r"(?!\d)"
         else:
-            pattern = "(?:" + re.escape(plain) + "|" + re.escape(format_brl(value)[3:]) + r")(?!\s*%)"
-        require(re.search(r"(?<![\d.,-])" + pattern + r"(?!\d)", text),
+            pattern = money(value)
+        require(re.search(pattern, text, re.I),
                 f"Comprovar {key} em trecho literal")
 
 
@@ -264,7 +318,7 @@ def settle(i, base):
                                    " + vencido × (multa única + variação)] / 10000")
 
 
-def calculate(scenario, pool):
+def calculate(scenario, pool, authorized=None):
     pending = set(scenario.pending)
     if not scenario.tenant or not scenario.items:
         pending.add("Identificar locatário e lançamentos")
@@ -342,11 +396,13 @@ def calculate(scenario, pool):
         try:
             require(scenario.offset_agreement, "Comprovar acordo de compensação e exigibilidade")
             source = cite(scenario.offset_agreement, pool)
-            require(re.search(r"compensa|abatimento", source["quote"], re.I),
-                    "Identificar cláusula de compensação")
+            require(allows_offset(source["quote"]), "Identificar cláusula de compensação")
             agreement = source
         except ValueError as exc:
-            pending.add(str(exc))
+            # Sem cláusula, vale o que as duas partes autorizaram no próprio caso.
+            agreement = authorized
+            if not agreement:
+                pending.add(str(exc))
     net = None if pending else credit-debit
     creditor = ("locatário" if net > 0 else "locador") if net else None
     debtor = ("locador" if net > 0 else "locatário") if net else None
@@ -382,7 +438,8 @@ def verify_rental(raw, manifest, chunks, admitted):
                     if k not in ("manifest_hash", "platform_signature", "signature_algorithm")}
         require(manifest["manifest_hash"] == canonical_hash(unsigned), "Manifesto alterado")
     pool = {k: v for k, v in evidence(manifest, chunks).items() if v["document_id"] in admitted}
-    rebuilt = [calculate(Scenario.model_validate(s), pool) for s in memory["parameters"]["scenarios"]]
+    rebuilt = [calculate(Scenario.model_validate(s), pool, authorization(manifest))
+               for s in memory["parameters"]["scenarios"]]
     require(canonical_hash(rebuilt) == canonical_hash(memory["scenarios"]), "Memória não reproduzível")
     require(raw.get("rental_memory") == memory, "Memória divergente ou ausente")
     require(raw.get("remedy_calculation") is None and not raw.get("calculation"),

@@ -4,10 +4,10 @@
 
 // Os documentos que mais pesam na conta. Os demais itens do checklist
 // continuam disponíveis, recolhidos.
-export const ESSENTIAL_ITEMS = ['contrato', 'chaves', 'vistoria_entrada', 'vistoria_saida', 'caucao']
+export const ESSENTIAL_ITEMS = ['contrato', 'chaves', 'vistoria_entrada', 'vistoria_saida', 'caucao', 'extrato_caucao']
 const ESSENTIAL_COPY = {
   contrato: ['Envie o contrato de locação',
-    'Dele saem o aluguel, a caução, a multa e quem paga cada conta. Se ele permite descontar débitos da caução, melhor: é essa cláusula que deixa a conta fechar num valor só.'],
+    'Dele saem o aluguel, a caução, a multa e quem paga cada conta. Se ele não disser que os débitos podem ser descontados da caução, vocês dois podem autorizar isso aqui.'],
   chaves: ['Envie o comprovante da entrega das chaves',
     'Mostra até que dia o aluguel é devido. Serve o termo, um recibo ou o print da mensagem que confirma a data.'],
   vistoria_entrada: ['Envie a vistoria de entrada',
@@ -15,7 +15,9 @@ const ESSENTIAL_COPY = {
   vistoria_saida: ['Envie a vistoria de saída',
     'Mostra como o imóvel foi devolvido. Comparada com a de entrada, ajuda a dizer o que pode ser cobrado.'],
   caucao: ['Envie o comprovante da caução',
-    'Mostra quanto foi pago e quando. Serve o recibo, o comprovante do Pix ou do depósito.']
+    'Mostra quanto foi pago e quando. Serve o recibo, o comprovante do Pix ou do depósito.'],
+  extrato_caucao: ['Envie o extrato da conta da caução',
+    'Mostra quanto a caução rendeu. O rendimento é do inquilino, e sem esse número a conta fica em aberto. Quem guardou o dinheiro pode pedir o extrato ao banco.']
 }
 export const PHASES = ['Documentos', 'Conta', 'Proposta', 'Acordo']
 
