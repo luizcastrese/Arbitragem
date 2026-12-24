@@ -343,21 +343,24 @@ Variáveis do arquivo `.env`:
 |---|---|
 | `OPENROUTER_API_KEY` / `OPENROUTER_BASE_URL` | Provedor único de modelos. Sem a chave, o sistema fica em modo seguro inconclusivo |
 | `LLM_DEFAULT_PROVIDER` | Padrão `openrouter`. `openai` permanece só como override explícito |
-| `CONCILIATOR_PROVIDER` / `CONCILIATOR_MODEL` | Política do conciliador (padrão `google/gemini-2.5-flash`) |
-| `ORGANIZER_PROVIDER` / `ORGANIZER_MODEL` | Política do organizador (padrão `openai/gpt-4.1-mini`) |
-| `JUDGE_PROVIDER` / `JUDGE_MODEL` | Política do julgador. Vazio: o seletor escolhe pelo benchmark de inteligência |
+| `EXTRACTOR_PROVIDER` / `EXTRACTOR_MODEL` | Leitura dos documentos do acerto. Como nas demais etapas, vazio: o otimizador escolhe |
+| `CONCILIATOR_PROVIDER` / `CONCILIATOR_MODEL` | Política do conciliador |
+| `ORGANIZER_PROVIDER` / `ORGANIZER_MODEL` | Política do organizador |
+| `JUDGE_PROVIDER` / `JUDGE_MODEL` | Política do julgador. Vazio: o otimizador escolhe entre os homologados |
 | `REVIEWER_PROVIDER` / `REVIEWER_MODEL` | Política do revisor; em produção deve ser de outra família |
 | `APPEAL_PROVIDER` / `APPEAL_MODEL` | Política do recurso automático |
-| `EMBEDDING_PROVIDER` / `EMBEDDING_MODEL` | Embeddings via OpenRouter |
-| `SELECTOR_PROVIDER` / `SELECTOR_MODEL` | Agente que escolhe os modelos na trava do manifesto |
-| `MODEL_SELECTOR_ENABLED` | Liga o seletor (padrão `true`). Sem chave, cai no ranking determinístico |
+| `EMBEDDING_PROVIDER` / `EMBEDDING_MODEL` | Embeddings via OpenRouter. Vale sempre o configurado, porque os vetores nascem no envio |
+| `SELECTOR_PROVIDER` / `SELECTOR_MODEL` | Agente que sugere modelos em casos complexos |
+| `MODEL_SELECTOR_ENABLED` | Liga a seleção (padrão `true`). `false`: valem os modelos configurados |
+| `LLM_DATA_COLLECTION` / `LLM_ZDR_ONLY` | Privacidade pedida ao provedor (padrão `deny` / `false`) |
+| `LLM_CATALOG_CHECK_INTERVAL_SECONDS` | Intervalo de conferência do catálogo (padrão `3600`; `0` desliga) |
 | `OPENAI_API_KEY` | Override legado do adapter OpenAI direto; não é o caminho padrão |
 | `OPENAI_MODEL` | **Deprecated.** Só ainda lido se um agente não tiver `*_MODEL` e o provedor não for OpenRouter |
 | `OPENAI_EMBEDDING_MODEL` | **Deprecated.** Use `EMBEDDING_MODEL` |
 | `LLM_REQUEST_TIMEOUT_SECONDS` | Timeout explícito |
 | `LLM_MAX_RETRIES` | Retries só para erros transitórios |
 | `LLM_ALLOWED_PROVIDERS` / `LLM_ALLOWED_MODELS` | Allowlists |
-| `LLM_FALLBACK_PROVIDER` / `LLM_FALLBACK_MODEL` | Fallback explícito (nunca silencioso) |
+| `LLM_FALLBACK_PROVIDER` / `LLM_FALLBACK_MODEL` | Fallback explícito, lido na trava do caso |
 | `FRAMEWORK_ID` | Framework de **matéria** padrão quando o caso não escolhe uma (padrão `consumer_banking_v1`) |
 | `APPROACH_FRAMEWORK_ID` | Framework de **abordagem** somado à matéria em todo caso (padrão `commercial_balanced_v1`). Trocar as camadas derruba o boot |
 | `DECISION_STABILITY_ENABLED` | Segunda execução controlada |
@@ -434,13 +437,15 @@ com recuperação lexical, mas não profere decisão de mérito: o resultado fic
 explicitamente inconclusivo. Nenhum percentual ou pagamento é inventado.
 
 Os agentes não concentram a decisão em um único laboratório. Na trava do
-manifesto, um **agente seletor** consulta os benchmarks da OpenRouter
-(Artificial Analysis) e escolhe o modelo de cada etapa conforme a necessidade:
-conciliação prefere custo e velocidade, o julgador prioriza inteligência, o
-revisor e o recurso precisam ser de famílias distintas da do julgador. Sem
-chave, o mesmo critério roda de forma determinística sobre um catálogo local.
-A escolha fica congelada no manifesto. Em produção, julgador e revisor da
-mesma família derrubam o boot.
+manifesto, um **otimizador determinístico** escolhe o modelo de cada etapa entre
+os homologados na política, pesando qualidade, risco, incerteza, custo e tempo,
+com orçamento por procedimento e famílias distintas para análise, revisão e
+recurso. Em casos complexos, um agente pode sugerir trocas, conferidas pelo
+otimizador. A escolha e as alternativas ficam congeladas no manifesto. A
+operação acompanha e configura tudo em **Inteligência e seleção de modelos**, no
+painel; as partes veem o resumo em **Tecnologia e critérios de análise**.
+Ver [`docs/selecao-de-modelos.md`](docs/selecao-de-modelos.md). Em produção,
+julgador e revisor da mesma família derrubam o boot.
 
 ## Operação
 
@@ -635,6 +640,8 @@ python -m pytest
 
 # bateria de avaliação dos agentes (offline, determinística)
 python -m evals.runner
+# benchmark próprio da leitura locatícia (simulado, sem custo)
+python -m evals.rental_bench.run --simulate
 # contra o modelo real, antes de trocar prompt ou modelo
 python -m evals.runner --live
 
