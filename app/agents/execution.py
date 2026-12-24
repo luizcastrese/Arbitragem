@@ -40,6 +40,10 @@ def openai_execution(prompt: PromptVersion, result: LLMResult) -> Dict:
         execution["usage"] = result.usage
     if result.latency_ms is not None:
         execution["latency_ms"] = result.latency_ms
+    if result.failures:
+        execution["failures"] = result.failures
+    if result.inference_provider:
+        execution["inference_provider"] = result.inference_provider
     if result.started_at:
         execution["started_at"] = result.started_at
     if result.completed_at:
@@ -75,8 +79,14 @@ def structured_execution(
         usage["output_tokens"] = result.completion_tokens
     if isinstance(result.total_tokens, int):
         usage["total_tokens"] = result.total_tokens
+    if result.cost_usd is not None:
+        usage["cost_usd"] = result.cost_usd
     if usage:
         execution["usage"] = usage
+    if result.failures:
+        execution["failures"] = result.failures
+    if result.inference_provider:
+        execution["inference_provider"] = result.inference_provider
     return execution
 
 
@@ -110,24 +120,8 @@ def with_drift(execution: Dict, drift: Optional[Dict]) -> Dict:
 
 
 def _requested_model_for(agent: str) -> str:
-    settings = get_settings()
-    return {
-        "conciliator": settings.conciliator_model,
-        "organizer": settings.organizer_model,
-        "judge": settings.judge_model,
-        "reviewer": settings.reviewer_model,
-        "appeal": settings.appeal_model,
-        "steward": settings.steward_model,
-    }.get(agent, settings.default_llm_model)
+    return get_settings().agent_pair(agent)[1]
 
 
 def _requested_provider_for(agent: str) -> str:
-    settings = get_settings()
-    return {
-        "conciliator": settings.conciliator_provider,
-        "organizer": settings.organizer_provider,
-        "judge": settings.judge_provider,
-        "reviewer": settings.reviewer_provider,
-        "appeal": settings.appeal_provider,
-        "steward": settings.steward_provider,
-    }.get(agent, settings.llm_default_provider)
+    return get_settings().agent_pair(agent)[0]

@@ -1593,3 +1593,13 @@ a.button { text-decoration: none; }
 .offset-choice .check-line input { flex: none; margin-top: 2px; }
 .relation-line { margin: 12px 0; font-size: 14px; line-height: 1.55; }
 .relation-line .link-button { display: block; margin-top: 4px; }
+
+/* Tecnologia e critérios de análise */
+.tech-body { display: grid; gap: 10px; margin: 0; padding: 0 18px 18px; font-size: 13.5px; line-height: 1.5; }
+.tech-body p { margin: 0; }
+.tech-body h4 { margin: 6px 0 0; font-size: 13.5px; }
+.tech-body ul { margin: 0; padding-left: 18px; }
+.tech-body .tech-models { display: grid; gap: 0; padding: 0; list-style: none; }
+.tech-models li { display: grid; gap: 2px; padding: 10px 0; border-top: 1px solid var(--line); }
+.tech-models li > div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.tech-models span, .tech-models small { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }

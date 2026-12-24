@@ -87,3 +87,36 @@ button.adm-card:hover { transform: translateY(-2px); border-color: var(--gold); 
   .adm-filters input { min-width: 0; }
   .adm-timeline time { min-width: 0; width: 100%; }
 }
+
+/* Inteligência e seleção de modelos */
+.ai-alert { display: flex; gap: 8px; align-items: center; margin: 0; padding: 14px 16px; color: var(--danger); background: var(--danger-bg); border-radius: 12px; font-size: 14px; }
+.ai-caption { padding: 10px 14px; text-align: left; font-size: 13px; font-weight: 600; }
+.ai-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
+.ai-inline select, .ai-fields input, .ai-fields select, .ai-cell, .adm-reason select { min-width: 0; max-width: 100%; padding: 8px 10px; color: var(--ink); background: white; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+.ai-out td { color: var(--muted); }
+.ai-chart { margin: 0; padding: 16px; background: white; border: 1px solid var(--line); border-radius: 14px; }
+.ai-chart figcaption, .ai-readout { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.ai-readout { min-height: 20px; }
+.ai-readout b { color: var(--ink); }
+.ai-chart svg { display: block; width: 100%; max-width: 760px; height: auto; }
+.ai-chart svg text { fill: var(--muted); font-size: 12px; }
+.ai-chart svg .ai-name { fill: var(--ink); paint-order: stroke; stroke: white; stroke-width: 4px; }
+.ai-grid { stroke: var(--line); }
+.ai-front { fill: none; stroke: #3a6ea5; stroke-width: 2; opacity: .45; }
+.ai-interval { stroke: #3a6ea5; stroke-width: 2; opacity: .45; }
+.ai-dot { fill: #3a6ea5; stroke: white; stroke-width: 2; }
+.ai-bars { display: flex; align-items: flex-end; gap: 2px; height: 128px; margin-top: 12px; border-bottom: 1px solid var(--line); }
+.ai-bars button { flex: 1 1 0; max-width: 24px; height: 100%; display: flex; align-items: flex-end; padding: 0; background: none; border: 0; }
+.ai-bars i { width: 100%; background: #3a6ea5; border-radius: 4px 4px 0 0; }
+.ai-bars button:hover i, .ai-bars button:focus-visible i { background: #2b5580; }
+.ai-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+.ai-policy { padding: 14px 16px; background: white; border: 1px solid var(--line); border-radius: 14px; }
+.ai-policy summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+.ai-policy form { margin-top: 14px; }
+.ai-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; align-items: end; }
+.ai-fields label { display: grid; gap: 4px; font-size: 13px; }
+.ai-cell { width: 72px; }
+.ai-check, .ai-stages label { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.45; }
+.ai-check input, .ai-stages input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; }
+.ai-stages { display: grid; gap: 6px; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.ai-stages legend { padding: 0 4px; font-size: 13px; }

@@ -25,6 +25,7 @@ os.environ.setdefault("STEWARD_RECOVERY_INTERVAL_SECONDS", "0")
 # O despachante de e-mails também não roda sozinho nos testes: eles chamam
 # `dispatch_pending` e `scan_reminders` diretamente.
 os.environ.setdefault("NOTIFICATION_DISPATCH_INTERVAL_SECONDS", "0")
+os.environ.setdefault("LLM_CATALOG_CHECK_INTERVAL_SECONDS", "0")
 # Conta da operação usada pelos testes do painel de operação.
 os.environ.setdefault("ADMIN_EMAILS", "ops@valinor.test")
 
@@ -42,6 +43,17 @@ def reset_rate_limiters():
 
     main.rate_limiter.reset()
     main.auth_rate_limiter.reset()
+    yield
+
+
+@pytest.fixture(autouse=True)
+def reset_model_selection():
+    """Catálogo e recomendações do seletor ficam em memória do processo."""
+    from app.agents import selector
+    from app.llm import store
+
+    store.reset_cache()
+    selector._cache.clear()
     yield
 
 

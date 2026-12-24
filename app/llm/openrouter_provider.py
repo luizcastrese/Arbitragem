@@ -30,8 +30,30 @@ DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_APP_TITLE = "Valinor"
 
 
+def _number(value: Any) -> Optional[float]:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _text(value: Any) -> Optional[str]:
+    return value if isinstance(value, str) else None
+
+
 class OpenRouterProvider(LLMProvider):
     name = "openrouter"
+    # Sem configuração, vale o mais restritivo.
+    _privacy: Dict[str, Any] = {}
+
+    def _routing(self, structured: bool) -> Dict[str, Any]:
+        """Só provedores que não guardam dados e, na saída estruturada, só os
+        que honram o esquema pedido. Sem provedor assim, a chamada falha."""
+        preferences: Dict[str, Any] = {
+            "data_collection": self._privacy.get("data_collection", "deny"),
+        }
+        if self._privacy.get("zdr"):
+            preferences["zdr"] = True
+        if structured:
+            preferences["require_parameters"] = True
+        return {"provider": preferences}
 
     def __init__(
         self,
@@ -40,12 +62,14 @@ class OpenRouterProvider(LLMProvider):
         timeout_seconds: float = 60.0,
         http_referer: Optional[str] = None,
         app_title: str = DEFAULT_APP_TITLE,
+        privacy: Optional[Dict[str, Any]] = None,
     ):
         if not api_key:
             raise LLMUnavailable("OPENROUTER_API_KEY is not configured")
         self._api_key = api_key
         self._base_url = (base_url or DEFAULT_OPENROUTER_BASE_URL).rstrip("/")
         self._timeout = timeout_seconds
+        self._privacy = dict(privacy or {})
         self._http_referer = (http_referer or "").strip()
         self._app_title = (app_title or DEFAULT_APP_TITLE).strip() or DEFAULT_APP_TITLE
 
@@ -97,6 +121,7 @@ class OpenRouterProvider(LLMProvider):
                             "schema": schema,
                         },
                     },
+                    extra_body=self._routing(structured=True),
                 )
             except Exception as exc:
                 latency = (time.perf_counter() - t0) * 1000
@@ -157,6 +182,8 @@ class OpenRouterProvider(LLMProvider):
                 attempts=attempts,
                 started_at=started,
                 completed_at=datetime.now(timezone.utc),
+                cost_usd=_number(getattr(usage, "cost", None)),
+                inference_provider=_text(getattr(response, "provider", None)),
             )
 
         raise LLMTransientError(
@@ -170,6 +197,7 @@ class OpenRouterProvider(LLMProvider):
                 model=slug,
                 input=text,
                 encoding_format="float",
+                extra_body=self._routing(structured=False),
             )
         except LLMUnavailable:
             raise

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.api import context as ctx
 from app.api.background import _job_session
 from app.core.manifest import lock_case_manifest
+from app.llm.selection import SelectionInfeasible
 from app.core.terms import TermsNotFound, get_terms
 from app.db.repository import (
     admit_document as persist_admission,
@@ -23,6 +24,7 @@ from app.db.repository import (
     get_case,
     get_document,
     lock_manifest as persist_manifest,
+    persist_llm_execution,
     save_steward_state,
 )
 from app.domain.concurrency import (
@@ -115,10 +117,35 @@ def _lock_manifest_now(db: Session, case):
 
     try:
         manifest = lock_case_manifest(case_data)
+    except SelectionInfeasible as exc:
+        # Travar assim prenderia o caso a uma análise que a política não admite.
+        # O caso volta ao início da trava e a operação vê o motivo.
+        release_processing(db, case, "draft")
+        append_audit(db, case, "model_selection_infeasible", {"actor": "steward", "reason": str(exc)})
+        db.commit()
+        logger.error("model_selection_infeasible case=%s reason=%s", case.id, exc)
+        raise HTTPException(
+            status_code=503,
+            detail="A análise por IA está temporariamente indisponível. Nada foi perdido; tente de novo mais tarde.",
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     persist_manifest(db, case, manifest)
+    _record_lock_executions(db, get_case(db, case.id), manifest)
     return manifest
+
+
+def _record_lock_executions(db: Session, case, manifest: Dict) -> None:
+    """Chamadas de IA feitas durante a trava: seletor e leitura locatícia."""
+    selector = ((manifest.get("model_policy") or {}).get("selection") or {}).get("selector_execution")
+    if selector and not selector.get("reused"):
+        persist_llm_execution(db, case, selector, agent="selector", task="selection")
+    reading = (manifest.get("rental_memory") or {}).get("execution")
+    if reading and "attempts" in reading:
+        persist_llm_execution(db, case, reading, agent="extractor", task="rental_reading",
+                              input_hash=reading.get("input"),
+                              status="failed" if reading.get("error") else "completed")
+    db.commit()
 
 
 def _invoke_steward_stage(action: str, case, case_data: Dict, wait: float, db: Session):

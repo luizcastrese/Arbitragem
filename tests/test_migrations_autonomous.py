@@ -9,10 +9,10 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 
-def test_alembic_head_is_the_document_text_source_revision():
+def test_alembic_head_is_the_model_selection_revision():
     cfg = Config(str(Path("alembic.ini")))
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_current_head() == "a8d3f6b2c4e1"
+    assert script.get_current_head() == "b9c4d7e2f6a3"
 
 
 def test_alembic_upgrade_empty_sqlite(tmp_path, monkeypatch):

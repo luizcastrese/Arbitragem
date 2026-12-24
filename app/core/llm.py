@@ -5,7 +5,7 @@ implementação agora delega à camada multi-provider. Não use esta API em
 código novo: prefira `app.llm.generate_structured`.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional, Type
 
 from pydantic import BaseModel
@@ -16,7 +16,7 @@ from app.llm.registry import (
     generate_embedding as _generate_embedding,
     generate_structured,
 )
-from app.llm.schemas import ExecutionPolicy, StructuredGenerationResult
+from app.llm.schemas import StructuredGenerationResult
 
 
 def llm_configured() -> bool:
@@ -42,7 +42,7 @@ class LLMResult:
     data: Dict[str, Any]
     model: str
     response_id: Optional[str] = None
-    usage: Dict[str, int] = field(default_factory=dict)
+    usage: Dict[str, float] = field(default_factory=dict)
     provider: str = ""
     requested_model: str = ""
     fallback_used: bool = False
@@ -51,6 +51,8 @@ class LLMResult:
     latency_ms: Optional[float] = None
     started_at: Optional[str] = None
     completed_at: Optional[str] = None
+    inference_provider: Optional[str] = None
+    failures: List[Dict[str, str]] = field(default_factory=list)
 
 
 def _result_from_structured(result: StructuredGenerationResult) -> LLMResult:
@@ -63,6 +65,8 @@ def _result_from_structured(result: StructuredGenerationResult) -> LLMResult:
         usage["output_tokens"] = result.completion_tokens
     if isinstance(result.total_tokens, int):
         usage["total_tokens"] = result.total_tokens
+    if result.cost_usd is not None:
+        usage["cost_usd"] = result.cost_usd
     return LLMResult(
         data=data,
         model=result.effective_model,
@@ -76,6 +80,8 @@ def _result_from_structured(result: StructuredGenerationResult) -> LLMResult:
         latency_ms=result.latency_ms,
         started_at=result.started_at.isoformat() if result.started_at else None,
         completed_at=result.completed_at.isoformat() if result.completed_at else None,
+        inference_provider=result.inference_provider,
+        failures=result.failures,
     )
 
 
@@ -96,14 +102,7 @@ def call_openai_structured(
         )
     policy = execution_policy_for(agent, model_policy=locked_policy)
     if model:
-        policy = ExecutionPolicy(
-            provider=policy.provider,
-            model=model,
-            timeout_seconds=policy.timeout_seconds,
-            max_retries=policy.max_retries,
-            fallback=policy.fallback,
-            agent=agent,
-        )
+        policy = replace(policy, model=model, agent=agent)
     result = generate_structured(
         task=agent,
         system_prompt=system_prompt,

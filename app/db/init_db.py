@@ -16,6 +16,14 @@ def _upgrade_sqlite_schema():
     lead_columns = {
         column["name"] for column in inspect(engine).get_columns("pilot_leads")
     }
+    execution_columns = {
+        column["name"] for column in inspect(engine).get_columns("llm_executions")
+    }
+    execution_additions = {
+        "cost_microusd": "BIGINT",
+        "expected_cost_microusd": "BIGINT",
+        "escalated": "BOOLEAN NOT NULL DEFAULT 0",
+    }
     lead_additions = {
         "status": "TEXT NOT NULL DEFAULT 'new'",
         "notes": "TEXT NOT NULL DEFAULT ''",
@@ -93,6 +101,11 @@ def _upgrade_sqlite_schema():
             if name not in user_columns:
                 connection.exec_driver_sql(
                     f"ALTER TABLE users ADD COLUMN {name} {definition}"
+                )
+        for name, definition in execution_additions.items():
+            if name not in execution_columns:
+                connection.exec_driver_sql(
+                    f"ALTER TABLE llm_executions ADD COLUMN {name} {definition}"
                 )
         for name, definition in lead_additions.items():
             if name not in lead_columns:

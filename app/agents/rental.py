@@ -1,10 +1,14 @@
 """Extração única para o manifesto locatício. Nenhuma operação financeira."""
+import time
+from dataclasses import replace
+
 from pydantic import Field
 
 from app.core.canonical import canonical_hash
 from app.core.hashing import sha256_text
-from app.domain.rental_ledger import Model, Scenario, authorization, calculate, evidence
-from app.llm.errors import LLMError
+from app.domain.rental_ledger import (JOIN, Model, Scenario, authorization, calculate, check_values, cite,
+                                      evidence)
+from app.llm.errors import LLMError, LLMPolicyError
 from app.llm.registry import execution_policy_for, generate_structured
 
 
@@ -56,6 +60,100 @@ def reconcile(scenario, declared):
     return scenario.model_copy(update={"tenant": declared, "pending": [*scenario.pending, CONFLICT]})
 
 
+def unsupported(reading, pool):
+    """Dados que não se sustentam no trecho citado. É conferência do servidor:
+    não depende da confiança declarada pelo modelo nem de quem o valor favorece."""
+    failures = 0
+    for scenario in reading.scenarios:
+        checks = [(item, item.sources) for item in scenario.items if item.sources]
+        checks += [(p, [p.source]) for item in scenario.items for p in item.payments]
+        for obj, sources in checks:
+            try:
+                check_values(obj, JOIN.join(cite(ref, pool)["quote"] for ref in sources))
+            except ValueError:
+                failures += 1
+        if scenario.offset_agreement:
+            try:
+                cite(scenario.offset_agreement, pool)
+            except ValueError:
+                failures += 1
+    return failures
+
+
+def _attempt(result, failures):
+    return {
+        "model": result.effective_model,
+        "unsupported": failures,
+        "latency_ms": getattr(result, "latency_ms", None),
+        "input_tokens": getattr(result, "prompt_tokens", None),
+        "output_tokens": getattr(result, "completion_tokens", None),
+        "cost_usd": getattr(result, "cost_usd", None),
+    }
+
+
+def _sum(trail, key):
+    values = [step.get(key) for step in trail if "error" not in step]
+    return sum(values) if values and None not in values else None
+
+
+def read(payload, pool, manifest):
+    """Lê com o modelo travado e, se a leitura não se sustentar nos trechos,
+    repete com a próxima alternativa autorizada, dentro dos limites do manifesto.
+
+    Fica a leitura com menos dados sem lastro; no empate, a primeira.
+    """
+    policy = execution_policy_for("extractor", model_policy=manifest)
+    selection = (manifest.get("model_policy") or {}).get("selection") or {}
+    limits = selection.get("escalation") or {}
+    steps = [policy]
+    if policy.alternates is not None:
+        steps = [replace(policy, provider=p, model=m, alternates=())
+                 for p, m in [(policy.provider, policy.model), *((a.provider, a.model) for a in policy.alternates)]]
+    allowed = limits.get("max_escalations", 0) if limits.get("enabled") else 0
+    started, trail, best, error, escalations = time.monotonic(), [], None, None, 0
+    for step in steps:
+        try:
+            result = generate_structured(task="extractor", system_prompt=PROMPT, user_payload=payload,
+                                         response_model=Reading, execution_policy=step)
+        except LLMPolicyError:
+            raise
+        except LLMError as exc:
+            # Indisponibilidade ou formato inválido: a alternativa assume.
+            error = exc
+            trail.append({"model": step.model, "error": type(exc).__name__})
+            continue
+        failures = unsupported(result.parsed_output, pool)
+        trail.append(_attempt(result, failures))
+        if best is None or failures < best[0]:
+            best = (failures, result)
+        spent = sum(item.get("cost_usd") or 0 for item in trail)
+        if not failures or escalations >= allowed or spent >= limits.get("max_cost_usd", 0) \
+                or time.monotonic() - started >= limits.get("max_seconds", 0):
+            break
+        escalations += 1
+    if best is None:
+        # Fica no registro quem foi tentado; quem chama trata a falha.
+        error.provenance = dict(trail=trail, attempts=len(trail), model_requested=policy.model,
+                                provider_requested=policy.provider)
+        raise error
+    result = best[1]
+    execution = dict(
+        provider=result.effective_provider, model=result.effective_model,
+        response_id=result.provider_response_id, trail=trail, attempts=len(trail),
+        model_requested=policy.model, provider_requested=policy.provider,
+        escalated=escalations > 0 and len(trail) > 1,
+        fallback_used=any("error" in item for item in trail),
+        latency_ms=_sum(trail, "latency_ms"),
+        usage={"input_tokens": _sum(trail, "input_tokens"), "output_tokens": _sum(trail, "output_tokens"),
+               "cost_usd": _sum(trail, "cost_usd")})
+    if sum("error" not in item for item in trail) > 1:
+        # Tokens de modelos diferentes: o preço de um só não serve para estimar.
+        execution["usage"]["mixed_models"] = True
+    if execution["fallback_used"]:
+        execution["fallback_reason"] = "alternativa autorizada no manifesto"
+    return result.parsed_output, execution
+
+
 def extract(manifest, case):
     pool = evidence(manifest, case.get("chunks", []))
     payload = dict(rules=manifest["framework"].get("rules", []), chunks=pool,
@@ -72,14 +170,10 @@ def extract(manifest, case):
             raise ValueError("Trecho ausente ou adulterado")
         if sum(len(c["text"]) for c in pool.values()) > 100000:
             raise ValueError("Leitura acima do limite de 100 mil caracteres")
-        result = generate_structured(task="extractor", system_prompt=PROMPT,
-                                     user_payload=payload, response_model=Reading,
-                                     execution_policy=execution_policy_for("extractor", model_policy=manifest))
-        reading = result.parsed_output
-        execution.update(provider=result.effective_provider, model=result.effective_model,
-                         response_id=result.provider_response_id)
+        reading, provenance = read(payload, pool, manifest)
+        execution.update(provenance)
     except (LLMError, ValueError) as exc:
-        execution.update(error=type(exc).__name__)
+        execution.update(getattr(exc, "provenance", {}), error=type(exc).__name__)
         reading = Reading(scenarios=[Scenario(premise="Sem leitura integral", tenant=None,
                           items=[], pending=["Conferir documentos admitidos e parâmetros financeiros"])])
     declared = (manifest.get("pathway") or {}).get("tenant_party")

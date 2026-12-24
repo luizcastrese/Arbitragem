@@ -51,6 +51,7 @@ import { EstimateReminder, readEstimate } from './Estimate.jsx'
 import PaymentCard from './Payment.jsx'
 import CalculationCard, { CALCULATION_MATTERS, MemoryTable, ProposalPanel } from './Calculation.jsx'
 import { AttachChecklist, BatchContradictory, RefuseProposal } from './Pilot.jsx'
+import Technology from './Technology.jsx'
 import Markdown from './Markdown.jsx'
 import { LiveMessage, LoadingState, Term } from './ui.jsx'
 
@@ -657,6 +658,7 @@ function CaseWorkspace({
 
       {!isRental && analysis}
 
+      <Technology caseData={caseData} request={request} />
       {quick && !showTechnical ? (
         <button type="button" className="technical-link" onClick={() => setShowTechnical(true)}>
           Mostrar detalhes técnicos (hashes, modelos e cadeia de auditoria)

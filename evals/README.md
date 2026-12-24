@@ -45,6 +45,12 @@ No **modo live**, o agente chama a OpenRouter com o prompt e o contexto do cená
 O que se mede aí é o *modelo*. Cenários marcados com `offline_only` — os
 controles negativos e as simulações de falha — são pulados.
 
+## Benchmark da leitura locatícia
+
+`evals/rental_bench/` mede modelos em 88 acertos sintéticos com resposta de
+referência. Comandos, partições e critérios em `docs/selecao-de-modelos.md`. O
+modo `--live` exige `--max-usd`; resultado simulado não pode ser gravado.
+
 ## Anatomia de um cenário
 
 ```jsonc

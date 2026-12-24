@@ -5,6 +5,7 @@ from __future__ import annotations
 from app.core.config import get_settings
 from app.llm.catalog import snapshot_catalog
 from app.llm.models import families_are_independent, model_vendor
+from app.llm.policy import default_policy
 from app.llm.selection import pick_from_rank, select_stage_models, validate_selection
 from app.llm.stage_requirements import STAGE_REQUIREMENTS
 
@@ -81,7 +82,7 @@ def test_select_stage_models_uses_ranker_without_llm_key(monkeypatch):
     get_settings.cache_clear()
     try:
         result = select_stage_models(catalog=snapshot_catalog())
-        assert result.method == "catalog_rank"
+        assert result.method == "optimizer"
         assert result.assignments["judge"].model
         assert families_are_independent(
             result.assignments["judge"].model,
@@ -140,7 +141,9 @@ def test_selector_agent_records_execution_when_llm_is_scripted(monkeypatch):
         )
     )
     try:
-        result = select_stage_models(catalog=catalog)
+        policy = default_policy()
+        policy.payload["selector"]["mode"] = "always"
+        result = select_stage_models(catalog=catalog, policy=policy)
         assert result.method == "selector_agent"
         assert result.assignments["judge"].model == judge
         assert result.assignments["judge"].source == "selector_agent"
@@ -266,7 +269,7 @@ def test_locked_manifest_records_selector_assignment():
     )
     policy = manifest["model_policy"]
     assert "selection" in policy
-    assert policy["selection"]["method"] in {"catalog_rank", "selector_agent", "disabled"}
+    assert policy["selection"]["method"] in {"optimizer", "selector_agent", "disabled"}
     assert policy["judge"]["model"]
     assert policy["reviewer"]["model"]
     assert families_are_independent(policy["judge"]["model"], policy["reviewer"]["model"])

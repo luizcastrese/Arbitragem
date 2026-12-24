@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Dict, Optional, Type
+from typing import Any, Dict, List, Optional, Tuple, Type
 
 from pydantic import BaseModel
 
@@ -24,6 +24,15 @@ class ExecutionPolicy:
     max_retries: int = 2
     fallback: Optional[FallbackPolicy] = None
     agent: str = ""
+    # Alternativas congeladas no manifesto, em ordem. `None` em casos travados
+    # antes da política de seleção: neles vale só o `fallback` configurado.
+    alternates: Optional[Tuple[FallbackPolicy, ...]] = None
+
+    @property
+    def chain(self) -> Tuple[FallbackPolicy, ...]:
+        if self.alternates is not None:
+            return self.alternates
+        return (self.fallback,) if self.fallback else ()
 
 
 @dataclass
@@ -44,6 +53,10 @@ class StructuredGenerationResult:
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
     raw_json: Optional[Dict[str, Any]] = None
+    # Custo cobrado e quem hospedou o modelo, quando a OpenRouter informa.
+    cost_usd: Optional[float] = None
+    inference_provider: Optional[str] = None
+    failures: List[Dict[str, str]] = field(default_factory=list)
 
 
 class LLMProvider:

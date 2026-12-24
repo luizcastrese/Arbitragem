@@ -53,6 +53,7 @@ from app.domain.frameworks import MATTER, framework_kind, get_framework
 from app.domain.pathway import (
     ARBITRATION_TERMS_SINCE, PathwayError, build_pathway, non_binding_only,
 )
+from app.domain.technology import technology_view
 from app.schemas import (
     AcceptInvitationRequest,
     ConsentRequest,
@@ -90,6 +91,20 @@ def get_case_detail(
     case = _case_or_404(db, case_id)
     _require_case_view(db, case, x_session_token)
     return case_to_dict(case, include_content=False, include_embeddings=False)
+
+
+@router.get("/cases/{case_id}/technology")
+def get_case_technology(
+    case_id: str,
+    x_session_token: str = Header(default=""),
+    db: Session = Depends(get_db),
+):
+    """Quais modelos participaram, em que papel e por quê, em linguagem comum."""
+    case = _case_or_404(db, case_id)
+    _require_case_view(db, case, x_session_token)
+    return technology_view(
+        case_to_dict(case, include_content=False, include_embeddings=False), case.llm_executions
+    )
 
 
 @router.post("/cases", status_code=201)

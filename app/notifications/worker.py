@@ -1,4 +1,4 @@
-"""Despachante de e-mails e varredura de lembretes, em segundo plano."""
+"""Tarefas de fundo: e-mails, lembretes e catálogo de modelos."""
 
 from __future__ import annotations
 
@@ -84,4 +84,37 @@ class NotificationWorker:
                     self._last_reminder_scan = time.monotonic()
             except Exception:
                 logger.exception("notification_worker_pass_failed")
+            self._stop.wait(self.interval)
+
+
+class CatalogWorker:
+    """Confere de hora em hora se o catálogo de modelos venceu. O prazo em si é
+    o `refresh_hours` da política. Atualizar não libera modelo algum."""
+
+    def __init__(self, interval: float) -> None:
+        self.interval = interval
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self) -> None:
+        if self.interval <= 0 or self._thread is not None:
+            return
+        self._thread = threading.Thread(target=self._run, name="valinor-catalog", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+            self._thread = None
+
+    def _run(self) -> None:
+        from app.api.background import _job_session
+        from app.llm.store import refresh_if_due
+
+        while not self._stop.is_set():
+            try:
+                refresh_if_due(_job_session)
+            except Exception:
+                logger.exception("ai_catalog_refresh_failed")
             self._stop.wait(self.interval)

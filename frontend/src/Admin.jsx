@@ -8,6 +8,7 @@ import {
   XCircle
 } from 'lucide-react'
 import './admin.css'
+import AdminAi from './AdminAi.jsx'
 import { statusLabels } from './shared.js'
 import { LiveMessage, LoadingState, Modal } from './ui.jsx'
 
@@ -21,6 +22,7 @@ const TABS = [
   { id: 'leads', label: 'Leads do piloto' },
   { id: 'emails', label: 'E-mails' },
   { id: 'users', label: 'Usuários' },
+  { id: 'ai', label: 'Inteligência e seleção de modelos' },
   { id: 'actions', label: 'Registro' }
 ]
 
@@ -166,6 +168,7 @@ export default function Admin({ request, user, onBack }) {
       {tab === 'leads' && <Leads api={api} filters={filters} setError={setError} setNotice={setNotice} />}
       {tab === 'emails' && <Emails api={api} filters={filters} onOpenCase={(id) => { setTab('cases'); setCaseId(id) }} setError={setError} setNotice={setNotice} />}
       {tab === 'users' && <UsersTab api={api} setError={setError} setNotice={setNotice} />}
+      {tab === 'ai' && <AdminAi api={api} setError={setError} setNotice={setNotice} />}
       {tab === 'actions' && <Actions api={api} setError={setError} />}
     </section>
   )
