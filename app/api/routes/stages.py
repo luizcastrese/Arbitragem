@@ -40,6 +40,7 @@ from app.db.repository import (
     find_appeal_by_idempotency,
     get_case,
     persist_appeal,
+    persist_llm_execution,
     register_contest,
     revert_contest,
     save_stage,
@@ -227,6 +228,8 @@ def assess_case_conciliation(
         if len(current) != len(rounds):
             _continue_steward(job_db, case_id)
             return current[-1]
+        persist_llm_execution(job_db, job_case, conciliation.get("execution") or {}, agent="conciliator",
+                              task="conciliation")
         updated_rounds = [*rounds, conciliation]
         save_stage(
             job_db,
@@ -503,6 +506,8 @@ def organize_case(
                 manifest=job_data.get("locked_manifest"),
             ),
         )
+        persist_llm_execution(job_db, job_case, organized.get("execution") or {}, agent="organizer",
+                              task="organize")
         save_stage(
             job_db,
             job_case,

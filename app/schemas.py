@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -500,6 +500,22 @@ class AdminReasonRequest(BaseModel):
 
     model_config = ConfigDict(str_strip_whitespace=True)
     reason: str = Field(min_length=5, max_length=500)
+
+
+class AdminAiPolicyRequest(AdminReasonRequest):
+    """Parâmetros da política. Estados de modelos têm rota própria."""
+
+    base_version: int = Field(ge=0)
+    policy: Dict[str, Any]
+
+
+class AdminAiModelRequest(AdminReasonRequest):
+    base_version: int = Field(ge=0)
+    model: str = Field(min_length=3, max_length=200)
+    state: str = Field(min_length=3, max_length=40)
+    stages: List[str] = Field(default_factory=list, max_length=20)
+    # Liberar sem benchmark próprio suficiente: decisão expressa e registrada.
+    exception: bool = False
 
 
 class AdminLeadUpdate(BaseModel):

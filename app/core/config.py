@@ -1,7 +1,7 @@
 import os
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Dict, List, Optional
+from typing import ClassVar, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
@@ -131,11 +131,15 @@ class Settings:
     appeal_provider: str
     appeal_model: str
     embedding_provider: str
+    extractor_provider: str
+    extractor_model: str
     selector_provider: str
     selector_model: str
     steward_provider: str
     steward_model: str
     model_selector_enabled: bool
+    llm_data_collection: str
+    llm_zdr_only: bool
     decision_stability_enabled: bool
     decision_stability_runs: int
     decision_stability_threshold: float
@@ -166,6 +170,8 @@ class Settings:
     notification_dispatch_interval_seconds: int = 30
     # Intervalo (s) da varredura de lembretes por prazo; 0 desliga.
     reminder_scan_interval_seconds: int = 900
+    # Intervalo (s) em que o processo confere se o catálogo venceu; 0 desliga.
+    llm_catalog_check_interval_seconds: int = 3600
     # Horas sem resposta ao material apresentado antes do lembrete à parte.
     reminder_stalled_hours: int = 72
     # Dias que a fila guarda e-mails já enviados antes do expurgo.
@@ -223,6 +229,7 @@ class Settings:
                 self.judge_provider,
                 self.reviewer_provider,
                 self.appeal_provider,
+                self.extractor_provider,
                 self.selector_provider,
                 self.steward_provider,
             }
@@ -302,8 +309,30 @@ class Settings:
             "reason": "configured_fallback",
         }
 
+    AGENTS: ClassVar[Tuple[str, ...]] = (
+        "extractor", "conciliator", "organizer", "judge", "reviewer",
+        "appeal", "embedding", "steward", "selector",
+    )
+
+    def agent_pair(self, agent: str) -> Tuple[str, str]:
+        """Provedor e modelo configurados. Fonte única para execução, registro
+        e manifesto: um agente fora daqui usa o padrão geral."""
+        if agent not in self.AGENTS:
+            return self.llm_default_provider, self.default_llm_model
+        return getattr(self, f"{agent}_provider"), getattr(self, f"{agent}_model")
+
+    @property
+    def llm_privacy(self) -> Dict[str, object]:
+        """Preferências de privacidade enviadas em toda chamada à OpenRouter."""
+        return {"data_collection": self.llm_data_collection, "zdr": self.llm_zdr_only}
+
     def agent_model_policy(self) -> Dict[str, object]:
         return {
+            "extractor": {
+                "provider": self.extractor_provider,
+                "model": self.extractor_model,
+            },
+            "privacy": self.llm_privacy,
             "default_provider": self.llm_default_provider,
             "conciliator": {
                 "provider": self.conciliator_provider,
@@ -626,11 +655,18 @@ def get_settings() -> Settings:
         appeal_provider=_agent_provider("APPEAL_PROVIDER"),
         appeal_model=_agent_model("APPEAL_MODEL", "appeal"),
         embedding_provider=_agent_provider("EMBEDDING_PROVIDER"),
+        extractor_provider=_agent_provider("EXTRACTOR_PROVIDER"),
+        extractor_model=_agent_model("EXTRACTOR_MODEL", "extractor"),
         selector_provider=_agent_provider("SELECTOR_PROVIDER"),
         selector_model=_agent_model("SELECTOR_MODEL", "selector"),
         steward_provider=_agent_provider("STEWARD_PROVIDER"),
         steward_model=_agent_model("STEWARD_MODEL", "steward"),
         model_selector_enabled=_env_flag("MODEL_SELECTOR_ENABLED", True),
+        # Só um "allow" escrito por extenso libera provedor que guarda dados.
+        llm_data_collection=(
+            "allow" if _env_or("LLM_DATA_COLLECTION", "deny").lower() == "allow" else "deny"
+        ),
+        llm_zdr_only=_env_flag("LLM_ZDR_ONLY", False),
         decision_stability_enabled=_env_flag("DECISION_STABILITY_ENABLED", False),
         decision_stability_runs=max(2, int(os.getenv("DECISION_STABILITY_RUNS", "2"))),
         decision_stability_threshold=float(
@@ -663,6 +699,7 @@ def get_settings() -> Settings:
         reminder_scan_interval_seconds=int(
             os.getenv("REMINDER_SCAN_INTERVAL_SECONDS", "900")
         ),
+        llm_catalog_check_interval_seconds=int(os.getenv("LLM_CATALOG_CHECK_INTERVAL_SECONDS", "3600")),
         reminder_stalled_hours=int(os.getenv("REMINDER_STALLED_HOURS", "72")),
         outbox_retention_days=int(os.getenv("OUTBOX_RETENTION_DAYS", "90")),
         stripe_secret_key=os.getenv("STRIPE_SECRET_KEY", "").strip(),

@@ -1,16 +1,30 @@
-"""Catálogo OpenRouter: modelos + índices de benchmark.
+"""Catálogo OpenRouter: modelos, preços, limites e índices de benchmark.
 
 Sem chave ou sem rede, usa um snapshot local. Com `OPENROUTER_API_KEY`,
 consulta `/models` e `/benchmarks` e sobrepõe os índices oficiais.
+
+Estar no catálogo não autoriza o uso: quem libera um modelo é a política de
+homologação (`app.llm.policy`). Dado ausente fica `None`, nunca estimado.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from app.core.canonical import canonical_hash
 from app.llm.models import model_vendor, normalize_openrouter_model
 
+# Índices da Artificial Analysis que a OpenRouter publica e a seleção usa. O
+# índice de programação foi aposentado pela fonte e não entra na escolha.
+INDEXES = ("intelligence_index", "legal_index", "decision_index", "multilingual_index")
+ATTRIBUTION = "Índices de Artificial Analysis (artificialanalysis.ai), via OpenRouter."
+
+# Snapshot de contingência. As notas `intelligence`/`coding` abaixo vieram com o
+# projeto sem fonte, data ou versão registradas: servem só de ordem fraca quando
+# não há catálogo ao vivo e nunca são misturadas com índices oficiais. Preço de
+# saída, modalidades e retenção não constavam e ficam indisponíveis.
 SNAPSHOT_MODELS: List[Dict[str, Any]] = [
     {
         "id": "anthropic/claude-sonnet-4",
@@ -117,27 +131,35 @@ SNAPSHOT_MODELS: List[Dict[str, Any]] = [
 @dataclass(frozen=True)
 class CatalogModel:
     id: str
-    vendor: str
+    vendor: str  # desenvolvedor; o provedor de inferência só se conhece na execução
     intelligence: Optional[float] = None
     coding: Optional[float] = None
-    prompt_price: Optional[float] = None
+    prompt_price: Optional[float] = None  # USD por milhão de tokens
     context_length: int = 0
     embedding: bool = False
     structured: bool = True
     source: str = "snapshot"
+    name: Optional[str] = None
+    canonical_slug: Optional[str] = None
+    completion_price: Optional[float] = None
+    image_price: Optional[float] = None  # USD por imagem
+    request_price: Optional[float] = None  # USD por chamada
+    max_output: Optional[int] = None
+    input_modalities: tuple = ()
+    tools: Optional[bool] = None
+    created: Optional[int] = None
+    expires: Optional[str] = None
+    # Só índices oficiais ao vivo. `intelligence` acima pode vir do snapshot.
+    indexes: Dict[str, float] = field(default_factory=dict)
 
     def as_public(self) -> Dict[str, Any]:
-        return {
-            "id": self.id,
-            "vendor": self.vendor,
-            "intelligence": self.intelligence,
-            "coding": self.coding,
-            "prompt_price": self.prompt_price,
-            "context_length": self.context_length,
-            "embedding": self.embedding,
-            "structured": self.structured,
-            "source": self.source,
-        }
+        return {**asdict(self), "input_modalities": list(self.input_modalities)}
+
+    @classmethod
+    def from_public(cls, raw: Dict[str, Any]) -> "CatalogModel":
+        known = {key: raw[key] for key in cls.__dataclass_fields__ if key in raw}
+        known["input_modalities"] = tuple(known.get("input_modalities") or ())
+        return cls(**known)
 
 
 @dataclass
@@ -145,13 +167,42 @@ class ModelCatalog:
     models: List[CatalogModel] = field(default_factory=list)
     source: str = "snapshot"
     fetched: bool = False
+    fetched_at: Optional[str] = None
+    # Data e versão dos índices, como a fonte as declara.
+    benchmarks_meta: Dict[str, Any] = field(default_factory=dict)
+    stale: bool = False
 
     def by_id(self, model_id: str) -> Optional[CatalogModel]:
         slug = normalize_openrouter_model(model_id)
         for item in self.models:
             if item.id == slug or item.id == model_id:
                 return item
+        for item in self.models:
+            if item.canonical_slug and item.canonical_slug == slug:
+                return item
         return None
+
+    def as_payload(self) -> Dict[str, Any]:
+        return {
+            "source": self.source,
+            "benchmarks_meta": self.benchmarks_meta,
+            "models": [item.as_public() for item in sorted(self.models, key=lambda m: m.id)],
+        }
+
+    @property
+    def sha256(self) -> str:
+        """Identidade do conteúdo; a data da consulta fica fora."""
+        return canonical_hash(self.as_payload())
+
+    @classmethod
+    def from_payload(cls, payload: Dict[str, Any], fetched_at: Optional[str] = None) -> "ModelCatalog":
+        return cls(
+            models=[CatalogModel.from_public(item) for item in payload["models"]],
+            source=payload["source"],
+            fetched=payload["source"] != "snapshot",
+            fetched_at=fetched_at,
+            benchmarks_meta=payload.get("benchmarks_meta") or {},
+        )
 
     def chat_models(self) -> List[CatalogModel]:
         return [item for item in self.models if not item.embedding]
@@ -187,11 +238,20 @@ def _parse_price(value: Any) -> Optional[float]:
         amount = float(value)
     except (TypeError, ValueError):
         return None
-    # OpenRouter às vezes devolve USD por token; índices do snapshot estão
-    # em USD / milhão. Normaliza os dois para USD / milhão.
-    if 0 < amount < 0.01:
-        return amount * 1_000_000
-    return amount
+    # "-1" marca roteadores sem preço próprio: preço desconhecido, não grátis.
+    if amount < 0:
+        return None
+    # A OpenRouter publica USD por token; o catálogo guarda USD por milhão.
+    return round(amount * 1_000_000, 6)
+
+
+def _raw_price(value: Any) -> Optional[float]:
+    amount = _as_float(value)
+    return amount if amount is not None and amount >= 0 else None
+
+
+def _aa_indexes(row: Dict[str, Any]) -> Dict[str, float]:
+    return {name: score for name in INDEXES if (score := _as_float(row.get(name))) is not None}
 
 
 def _from_openrouter_model(raw: Dict[str, Any]) -> Optional[CatalogModel]:
@@ -212,8 +272,9 @@ def _from_openrouter_model(raw: Dict[str, Any]) -> Optional[CatalogModel]:
         or "json" in params
     )
     benchmarks = raw.get("benchmarks") or {}
-    aa = benchmarks.get("artificial_analysis") or benchmarks.get("artificialAnalysis") or {}
+    aa = benchmarks.get("artificial_analysis") or {}
     pricing = raw.get("pricing") or {}
+    provider = raw.get("top_provider") or {}
     return CatalogModel(
         id=slug,
         vendor=model_vendor(slug),
@@ -224,6 +285,17 @@ def _from_openrouter_model(raw: Dict[str, Any]) -> Optional[CatalogModel]:
         embedding=embedding,
         structured=structured,
         source="openrouter",
+        name=raw.get("name"),
+        canonical_slug=raw.get("canonical_slug"),
+        completion_price=_parse_price(pricing.get("completion")),
+        image_price=_raw_price(pricing.get("image")),
+        request_price=_raw_price(pricing.get("request")),
+        max_output=provider.get("max_completion_tokens"),
+        input_modalities=tuple(architecture.get("input_modalities") or ()),
+        tools=("tools" in params) if params else None,
+        created=raw.get("created"),
+        expires=raw.get("expiration_date"),
+        indexes=_aa_indexes(aa),
     )
 
 
@@ -241,25 +313,18 @@ def _merge_benchmark_row(catalog: ModelCatalog, row: Dict[str, Any]) -> None:
     if not slug:
         return
     slug = normalize_openrouter_model(str(slug))
-    intelligence = _as_float(row.get("intelligence_index") or row.get("score"))
+    intelligence = _as_float(row.get("intelligence_index"))
     coding = _as_float(row.get("coding_index"))
     existing = catalog.by_id(slug)
     if existing is None:
-        catalog.models.append(
-            CatalogModel(
-                id=slug,
-                vendor=model_vendor(slug),
-                intelligence=intelligence,
-                coding=coding,
-                source="openrouter",
-            )
-        )
+        # Nota de um modelo que a listagem não oferece: não há o que chamar.
         return
     catalog.models = [
         replace(
             item,
             intelligence=intelligence if intelligence is not None else item.intelligence,
             coding=coding if coding is not None else item.coding,
+            indexes={**item.indexes, **_aa_indexes(row)},
             source="openrouter",
         )
         if item.id == existing.id
@@ -286,7 +351,9 @@ def fetch_live_catalog(timeout: float = 8.0) -> ModelCatalog:
     catalog = snapshot_catalog()
     try:
         models_payload = _http_get_json(
-            f"{base}/models?sort=intelligence-high-to-low&limit=80",
+            # Lista inteira: um corte por ranking faria um modelo homologado
+            # parecer descontinuado. Sem o parâmetro, embeddings ficam de fora.
+            f"{base}/models?output_modalities=all",
             settings.openrouter_api_key,
             timeout,
         )
@@ -323,37 +390,43 @@ def fetch_live_catalog(timeout: float = 8.0) -> ModelCatalog:
                     else previous.prompt_price
                 ),
                 context_length=item.context_length or previous.context_length,
-                structured=item.structured or previous.structured,
                 embedding=item.embedding or previous.embedding,
             )
         catalog = ModelCatalog(
             models=list(by_id.values()),
             source="openrouter",
             fetched=True,
+            fetched_at=datetime.now(timezone.utc).isoformat(),
+            benchmarks_meta={"attribution": ATTRIBUTION},
         )
 
     if not settings.openrouter_api_key:
         return catalog
     try:
         bench_payload = _http_get_json(
-            f"{base}/benchmarks?source=artificial-analysis&task_type=intelligence&max_results=50",
+            f"{base}/benchmarks?source=artificial-analysis",
             settings.openrouter_api_key,
             timeout,
         )
         for row in bench_payload.get("data") or bench_payload.get("items") or []:
             if isinstance(row, dict):
                 _merge_benchmark_row(catalog, row)
+        meta = bench_payload.get("meta")
+        if isinstance(meta, dict):
+            catalog.benchmarks_meta.update(
+                {key: meta[key] for key in ("as_of", "version", "citation", "source_url") if meta.get(key)}
+            )
     except Exception:
         return catalog
-    catalog.fetched = True
-    catalog.source = "openrouter"
     return catalog
 
 
 def load_catalog() -> ModelCatalog:
+    """Catálogo vigente: memória, banco, consulta ao vivo e, por fim, snapshot."""
     from app.core.config import get_settings
 
-    settings = get_settings()
-    if not settings.openrouter_enabled:
+    if not get_settings().openrouter_enabled:
         return snapshot_catalog()
-    return fetch_live_catalog(timeout=min(8.0, settings.llm_request_timeout_seconds))
+    from app.llm.store import current_catalog
+
+    return current_catalog()

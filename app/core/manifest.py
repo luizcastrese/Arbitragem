@@ -254,7 +254,7 @@ def lock_case_manifest(case: Dict) -> Dict:
     from app.llm.models import families_are_independent
     from app.llm.selection import select_stage_models
 
-    selection = select_stage_models()
+    selection = select_stage_models(case=case)
     overlay = selection.as_policy_overlay()
     model_policy = {
         **settings.agent_model_policy(),

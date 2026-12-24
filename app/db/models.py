@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import relationship
 
 from app.db.session import Base
@@ -348,6 +348,11 @@ class LLMExecution(Base):
     fallback_used = Column(Boolean, nullable=False, default=False)
     fallback_reason = Column(String, nullable=True)
     status = Column(String, nullable=False, default="completed")
+    # Custo em micro-dólares. O realizado vem da OpenRouter ou, na falta dele,
+    # dos tokens × preço travado; o previsto vem da alocação no manifesto.
+    cost_microusd = Column(BigInteger, nullable=True)
+    expected_cost_microusd = Column(BigInteger, nullable=True)
+    escalated = Column(Boolean, nullable=False, default=False)
     input_hash = Column(String, nullable=True)
     output_hash = Column(String, nullable=True)
     started_at = Column(DateTime(timezone=True), nullable=True)
@@ -608,3 +613,48 @@ class RentalStatement(Base):
     __table_args__ = (UniqueConstraint("case_id", "sequence"),)
 
     case = relationship("Case", back_populates="rental_statements")
+
+
+class AiPolicyVersion(Base):
+    """Política de seleção de modelos. Só se acrescenta; a maior versão vale."""
+
+    __tablename__ = "ai_policy_versions"
+
+    version = Column(Integer, primary_key=True, autoincrement=False)
+    sha256 = Column(String, nullable=False)
+    payload_json = Column(Text, nullable=False)
+    reason = Column(Text, nullable=False, default="")
+    created_by_user_id = Column(String, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
+
+
+class AiCatalogSnapshot(Base):
+    """Catálogo de modelos como a OpenRouter o devolveu numa consulta."""
+
+    __tablename__ = "ai_catalog_snapshots"
+
+    sha256 = Column(String, primary_key=True)
+    source = Column(String, nullable=False)
+    models_count = Column(Integer, nullable=False, default=0)
+    payload_json = Column(Text, nullable=False)
+    fetched_at = Column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class AiBenchmarkResult(Base):
+    """Resultado de um modelo real na bateria própria, em uma etapa."""
+
+    __tablename__ = "ai_benchmark_results"
+
+    id = Column(String, primary_key=True)
+    stage = Column(String, nullable=False, index=True)
+    model = Column(String, nullable=False, index=True)
+    dataset = Column(String, nullable=False)
+    dataset_sha256 = Column(String, nullable=False)
+    split = Column(String, nullable=False)
+    prompt_sha256 = Column(String, nullable=False)
+    n = Column(Integer, nullable=False)
+    correct = Column(Integer, nullable=False)
+    minor = Column(Integer, nullable=False)
+    critical = Column(Integer, nullable=False)
+    metrics_json = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=utc_now, index=True)

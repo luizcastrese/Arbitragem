@@ -36,6 +36,7 @@ from app.api.routes import (
     acceptance,
     account,
     admin,
+    admin_ai,
     arbitration,
     attestation,
     auth,
@@ -51,7 +52,7 @@ from app.api.routes import (
     stages,
 )
 from app.api.steward import StewardRecoveryLoop
-from app.notifications.worker import NotificationWorker
+from app.notifications.worker import CatalogWorker, NotificationWorker
 from app.core.client_ip import resolve_client_ip
 from app.db.init_db import init_db
 
@@ -81,9 +82,16 @@ async def lifespan(_app: FastAPI):
         ctx.settings.reminder_scan_interval_seconds,
     )
     notifier.start()
+    catalog = CatalogWorker(
+        ctx.settings.llm_catalog_check_interval_seconds
+        if ctx.settings.openrouter_enabled and ctx.settings.model_selector_enabled
+        else 0
+    )
+    catalog.start()
     try:
         yield
     finally:
+        catalog.stop()
         notifier.stop()
         recovery.stop()
         # Dreno: uma etapa cortada no meio deixaria o caso em processing_* até
@@ -238,6 +246,7 @@ for module in (
     meta,
     auth,
     admin,
+    admin_ai,
     calculation,
     cases,
     account,

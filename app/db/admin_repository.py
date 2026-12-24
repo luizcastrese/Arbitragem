@@ -370,6 +370,8 @@ def execution_to_dict(item: LLMExecution) -> Dict[str, Any]:
         "attempts": item.attempts,
         "fallback_used": bool(item.fallback_used),
         "fallback_reason": item.fallback_reason,
+        "escalated": bool(item.escalated),
+        "cost_usd": item.cost_microusd / 1e6 if item.cost_microusd is not None else None,
         "prompt_tokens": item.prompt_tokens,
         "completion_tokens": item.completion_tokens,
         "latency_ms": round(item.latency_ms) if item.latency_ms is not None else None,

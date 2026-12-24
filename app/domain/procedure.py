@@ -317,6 +317,8 @@ def alternate_judge_available(case_data: Optional[Dict[str, Any]] = None) -> boo
         and policy["appeal"].get("model")
         and policy["judge"].get("model")
     ):
+        if policy["appeal"].get("unavailable"):
+            return False
         appeal_model = str(policy["appeal"]["model"])
         judge_model = str(policy["judge"]["model"])
         appeal_provider = str(policy["appeal"].get("provider") or "openrouter")
@@ -493,11 +495,13 @@ def run_appeal(
             or []
         ),
     }
-    policy = execution_policy_for(
-        "appeal",
-        model_policy=case_data.get("locked_manifest"),
-    )
+    policy = None
     try:
+        # Sem modelo independente na trava, o recurso não roda com outro qualquer.
+        policy = execution_policy_for(
+            "appeal",
+            model_policy=case_data.get("locked_manifest"),
+        )
         result = generate_structured(
             task="appeal",
             system_prompt=_APPEAL_PROMPT,
@@ -527,8 +531,8 @@ def run_appeal(
             "execution": {
                 "mode": "safe_fallback",
                 "reason": type(exc).__name__,
-                "provider": policy.provider,
-                "model_requested": policy.model,
+                "provider": policy.provider if policy else None,
+                "model_requested": policy.model if policy else "",
             },
         }
 

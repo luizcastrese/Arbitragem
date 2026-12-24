@@ -1224,6 +1224,35 @@ def next_decision_version(db: Session, case_id: str) -> int:
     return (current.version + 1) if current else 1
 
 
+def _locked_model(case: Case, agent: str) -> Dict[str, Any]:
+    manifest = _json_load(case.locked_manifest_json) or {}
+    block = (manifest.get("model_policy") or {}).get(agent)
+    return block if isinstance(block, dict) else {}
+
+
+def _expected_cost(case: Case, agent: str) -> Optional[int]:
+    value = _locked_model(case, agent).get("expected_cost_usd")
+    return round(value * 1e6) if value is not None else None
+
+
+def _execution_cost(case: Case, execution: Dict[str, Any], agent: str) -> Optional[int]:
+    """Custo cobrado. Sem ele, tokens × preços travados; sem preço, desconhecido."""
+    usage = execution.get("usage") or {}
+    if usage.get("cost_usd") is not None:
+        return round(usage["cost_usd"] * 1e6)
+    if usage.get("mixed_models"):
+        return None
+    block = _locked_model(case, agent)
+    # Com troca de modelo, os preços do titular não valem.
+    used = next((item for item in [block, *(block.get("alternates") or [])]
+                 if item.get("model") == execution.get("model")), {})
+    prices = used.get("prices") or {}
+    if None in (prices.get("prompt"), prices.get("completion"), usage.get("input_tokens"), usage.get("output_tokens")):
+        return None
+    return round(usage["input_tokens"] * prices["prompt"] + usage["output_tokens"] * prices["completion"]
+                 + (prices.get("request") or 0) * 1e6)
+
+
 def persist_llm_execution(
     db: Session,
     case: Case,
@@ -1253,6 +1282,9 @@ def persist_llm_execution(
         fallback_used=bool(execution.get("fallback_used")),
         fallback_reason=execution.get("fallback_reason"),
         status=status,
+        cost_microusd=_execution_cost(case, execution, agent),
+        expected_cost_microusd=_expected_cost(case, agent),
+        escalated=bool(execution.get("escalated")),
         input_hash=input_hash,
         output_hash=output_hash,
         completed_at=datetime.now(timezone.utc),

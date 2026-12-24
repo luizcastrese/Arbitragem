@@ -14,6 +14,7 @@ from typing import Dict
 # laboratório diferente; conciliação e organização podem ser mais baratas.
 DEFAULT_OPENROUTER_MODELS: Dict[str, str] = {
     "default": "openai/gpt-4.1-mini",
+    "extractor": "openai/gpt-4.1-mini",
     "conciliator": "google/gemini-2.5-flash",
     "organizer": "openai/gpt-4.1-mini",
     "judge": "anthropic/claude-sonnet-4",
