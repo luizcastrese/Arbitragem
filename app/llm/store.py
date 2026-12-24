@@ -250,17 +250,18 @@ def benchmark_rows(db: Session, limit: int = 500) -> List[AiBenchmarkResult]:
     return db.query(AiBenchmarkResult).order_by(AiBenchmarkResult.created_at.desc()).limit(limit).all()
 
 
-def evidence_from(db: Session, max_age_days: int) -> Dict[str, Dict[str, Dict[str, Any]]]:
+def evidence_from(db: Session, max_age_days: int, split: str = "test") -> Dict[str, Dict[str, Dict[str, Any]]]:
     """Última rodada válida por etapa e modelo.
 
-    Valem o prompt em uso, a partição de teste e o prazo de validade. Rodadas
+    Valem o prompt em uso, a partição pedida (teste, na seleção de casos) e o
+    prazo de validade. Rodadas
     não se somam: repetir os mesmos casos não aumenta a amostra.
     """
     prompts = _prompt_hashes()
     since = _now() - timedelta(days=max_age_days)
     found: Dict[str, Dict[str, Dict[str, Any]]] = {}
     for row in benchmark_rows(db):
-        if row.split != "test" or _aware(row.created_at) < since:
+        if row.split != split or _aware(row.created_at) < since:
             continue
         if row.prompt_sha256 not in prompts.get(row.stage, []):
             continue

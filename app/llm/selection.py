@@ -396,12 +396,21 @@ def _alternates(ctx: Context, picks: Dict[str, str]) -> Dict[str, List[Dict[str,
     used = {stage: {model_vendor(model)} for stage, model in picks.items()}
     limit = ctx.policy.payload["fallback"]["max_alternates"]
     result: Dict[str, List[Dict[str, Any]]] = {}
-    for stage in picks:
+    for stage in sorted(picks, key=list(STAGE_REQUIREMENTS).index):
         chosen: List[Dict[str, Any]] = []
+        # A alternativa do operador passa pela mesma reserva de famílias: a
+        # primeira etapa ligada que a recebe impede as outras de usá-la.
+        reserved = {vendor for other in linked.get(stage, ()) for vendor in used.get(other, set())}
+        if extra := _operator_fallback(ctx, stage, picks[stage], reserved):
+            chosen.append(extra)
+            used[stage].add(model_vendor(extra["model"]))
+        if stage in ctx.pins:
+            result[stage] = chosen
+            continue
         for row in ctx.candidates[stage]:
             if len(chosen) >= limit:
                 break
-            if row.model.id == picks[stage]:
+            if row.model.id == picks[stage] or row.model.id in {item["model"] for item in chosen}:
                 continue
             if any(row.model.vendor in used.get(other, set()) for other in linked.get(stage, ())):
                 continue
@@ -413,20 +422,18 @@ def _alternates(ctx: Context, picks: Dict[str, str]) -> Dict[str, List[Dict[str,
     return result
 
 
-def _operator_fallback(ctx: Context, stage: str, picks: Dict[str, str]) -> Optional[Dict[str, Any]]:
+def _operator_fallback(ctx: Context, stage: str, main: str, reserved: set) -> Optional[Dict[str, Any]]:
     """`LLM_FALLBACK_*` entra como alternativa só onde respeita as restrições."""
     from app.core.config import get_settings
 
     explicit = get_settings().llm_explicit_fallback
-    if not explicit or explicit["provider"] != "openrouter" or explicit["model"] == picks[stage]:
+    if not explicit or explicit["provider"] != "openrouter" or explicit["model"] == main:
         return None
     model = ctx.catalog.by_id(explicit["model"])
     if model is None or discard_reason(model, STAGE_REQUIREMENTS[stage], ctx, pinned=True):
         return None
-    for a, b in INDEPENDENCE:
-        other = b if a == stage else a if b == stage else None
-        if other in picks and model_vendor(picks[other]) == model.vendor:
-            return None
+    if model.vendor in reserved:
+        return None
     return {"provider": "openrouter", "model": model.id, "prices": _prices(model)}
 
 
@@ -439,9 +446,6 @@ def _build(ctx: Context, solution: Solution, recommended: Dict[str, str]) -> Sel
         if stage in solution.picks:
             row = next(r for r in ctx.candidates[stage] if r.model.id == solution.picks[stage])
             pinned = stage in ctx.pins
-            options = alternates[stage]
-            if extra := _operator_fallback(ctx, stage, solution.picks):
-                options = [extra] + [o for o in options if o["model"] != extra["model"]]
             assignments[stage] = StageAssignment(
                 agent=stage, provider="openrouter", model=row.model.id,
                 reason=(f"modelo fixado pelo operador via variável de ambiente; {row.reason}"
@@ -450,8 +454,7 @@ def _build(ctx: Context, solution: Solution, recommended: Dict[str, str]) -> Sel
                 source="operator_pin" if pinned else
                 "selector_agent" if recommended.get(stage) == row.model.id else "optimizer",
                 pinned=pinned, expected_cost_usd=row.metrics["expected_cost_usd"],
-                prices=_prices(row.model), alternates=[] if pinned and not extra else
-                [extra] if pinned else options)
+                prices=_prices(row.model), alternates=alternates[stage])
         elif stage in ctx.unavailable:
             assignments[stage] = _configured_assignment(stage, "sem modelo admissível nesta trava")
             assignments[stage].unavailable = True

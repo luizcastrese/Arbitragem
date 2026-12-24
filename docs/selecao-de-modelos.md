@@ -140,6 +140,9 @@ python -m evals.rental_bench.run --live --split test --max-usd 5 --save
 python -m evals.rental_bench.run --live --strategies --split test --max-usd 10
 ```
 
+As estratégias C e D escolhem com o benchmark gravado de `validation`, nunca com o
+da partição medida. Rode antes `--live --split validation --save`.
+
 `--save` grava no banco de `DATABASE_URL`. `--with-scenarios` inclui os cenários das
 outras etapas, fora do teto de gasto; são poucos e não bastam para homologar.
 

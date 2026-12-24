@@ -375,6 +375,28 @@ def test_locked_manifest_ignores_later_fallback_settings(monkeypatch, clean_sett
     assert [s.model for s in execution_policy_for("judge", old).chain] == ["b/dois"]
 
 
+def test_operator_fallback_cannot_serve_two_independent_stages(monkeypatch, clean_settings):
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("LLM_FALLBACK_PROVIDER", "openrouter")
+    monkeypatch.setenv("LLM_FALLBACK_MODEL", "d/quatro")
+    get_settings.cache_clear()
+    catalog = live(*trio().models, model("d/quatro"))
+    result = pick_from_rank(catalog, {}, policy=policy_for(*THREE))
+    holders = [s for s in ("judge", "reviewer", "appeal")
+               if "d/quatro" in [a["model"] for a in result.assignments[s].alternates]]
+    assert holders == ["judge"]
+    assert result.assignments["extractor"].alternates[0]["model"] == "d/quatro"
+
+
+def test_env_example_has_one_assignment_or_comment_per_line():
+    import re
+    from pathlib import Path
+
+    for line in Path(".env.example").read_text(encoding="utf-8").splitlines():
+        assert not line or line.startswith("#") or re.match(r"[A-Z][A-Z0-9_]*=", line), line
+
+
 # --- política e gravação ----------------------------------------------------
 
 
@@ -435,6 +457,7 @@ def test_only_real_test_split_results_become_evidence(client):
         store.save_benchmark(db, report(origin="simulado"))
     store.save_benchmark(db, report(split="dev"))
     assert store.evidence_from(db, 180) == {}
+    assert store.evidence_from(db, 180, "dev")["extractor"]
     store.save_benchmark(db, report())
     store.save_benchmark(db, report())
     assert store.evidence_from(db, 180)["extractor"]["d/quatro"]["n"] == 44  # rodadas não se somam

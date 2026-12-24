@@ -356,9 +356,19 @@ def main(argv: Optional[List[str]] = None) -> int:
                 measured = benchmark(build_cases("validation"), models, **{**options, "max_usd": None})["results"]
                 evidence = {"extractor": {r["model"]: r["counts"] for r in measured}}
             else:
-                from app.llm.store import current_catalog, selection_inputs
+                from app.db.session import SessionLocal
+                from app.llm.store import current_catalog, evidence_from
 
-                catalog, evidence = current_catalog(), selection_inputs()["evidence"]
+                # Escolher com os mesmos casos que medem o resultado inflaria C e D.
+                source = "validation" if args.split != "validation" else "dev"
+                catalog, db = current_catalog(), SessionLocal()
+                try:
+                    evidence = evidence_from(db, policy.payload["evidence_max_age_days"], source)
+                finally:
+                    db.close()
+                if not evidence:
+                    print(f"Sem benchmark gravado na partição {source}: C e D escolhem sem evidência própria.",
+                          file=sys.stderr)
             report.update(strategies(cases, catalog, policy, evidence=evidence, **options))
         else:
             report.update(benchmark(cases, models, **options))
