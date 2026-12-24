@@ -526,6 +526,23 @@ def _rental_statement(db, case, p):
     ]
 
 
+def _offset_authorized(db, case, p):
+    party = p.get("party")
+    if party not in PARTIES or p.get("complete"):
+        return []
+    return [
+        Notice(
+            roles=[other_party(party)],
+            subject="Falta a sua resposta sobre o desconto na caução",
+            headline="A outra parte autorizou descontar da caução os débitos que forem comprovados.",
+            action=(
+                "Leia a autorização e decida se também autoriza. Ela só vale com as duas partes. "
+                "Se o contrato não permitir o desconto, sem ela a conta não fecha num valor único."
+            ),
+        )
+    ]
+
+
 RULES: Dict[str, Rule] = {
     "invitation_accepted": _invitation_accepted,
     "consent_accepted": _consent_accepted,
@@ -552,6 +569,7 @@ RULES: Dict[str, Rule] = {
     "deadline_created": _deadline_created,
     "settlement_payment_paid": _payment_paid,
     "rental_statement_recorded": _rental_statement,
+    "rental_offset_authorized": _offset_authorized,
 }
 
 

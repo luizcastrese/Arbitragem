@@ -260,7 +260,7 @@ export default function RentalCase({
   const count = caseData?.rental_statements?.length || 0
   const docs = (caseData?.documents || []).map(d => d.id + d.response_status).join()
   // Aceite, acordo, desistência e auto também mudam o que a visão diz.
-  const stage = [caseData?.status, caseData?.decision_acceptances?.length || 0,
+  const stage = [caseData?.status, Object.keys(caseData?.pathway?.offset_authorization || {}).join(), caseData?.decision_acceptances?.length || 0,
     caseData?.decision_record?.integrity?.basis_hash || '', caseData?.attestation?.attestation_hash || '',
     (caseData?.conciliation_rounds || []).filter(r => r.agreement?.complete).length].join('|')
   useEffect(() => {
@@ -285,6 +285,14 @@ export default function RentalCase({
     }))
     if (result) { setView(result); setViewError('') }
     return Boolean(result)
+  }
+
+  async function authorizeOffset(party, authorized) {
+    const result = await run(authorized ? 'Registrando a autorização...' : 'Retirando a autorização...', () => request(`/cases/${caseData.id}/rental/offset`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...actorHeaders(caseData.id, party) },
+      body: JSON.stringify({ party, authorized, statement_sha256: view?.offset?.statement_sha256 })
+    }))
+    if (result) { setView(result); setViewError('') }
   }
 
   async function uploadToItem(item, file, caption = '', party = speaker()) {
@@ -397,7 +405,8 @@ export default function RentalCase({
     <div id="agora" ref={card} className="now-anchor">
       {task && <RentalNow caseData={caseData} view={view} me={me} task={task} skipState={skipState} both={parties.length > 1} busy={busy}
         onUpload={(item, file, caption) => uploadToItem(item, file, caption, me)}
-        shareInvite={shareInvite} onInviteShared={onInviteShared} run={run} request={request} actorHeaders={actorHeaders} />}
+        shareInvite={shareInvite} onInviteShared={onInviteShared} onAuthorizeOffset={(authorized) => authorizeOffset(me, authorized)}
+        run={run} request={request} actorHeaders={actorHeaders} />}
     </div>
     {messages}
     {viewError && <div className="rental-view-error" role="alert">

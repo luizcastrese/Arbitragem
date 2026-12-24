@@ -45,7 +45,7 @@ const TARGETS = {
   encerrado: [['documento-final', 'Ver o documento final']]
 }
 
-export function RentalNow({ caseData, view, me, both, task, skipState, busy, onUpload, shareInvite, onInviteShared, run, request, actorHeaders }) {
+export function RentalNow({ caseData, view, me, both, task, skipState, busy, onUpload, shareInvite, onInviteShared, onAuthorizeOffset, run, request, actorHeaders }) {
   const { skipped, skip, reset } = skipState
   // O aviso do último envio fica aqui: o formulário some quando a tarefa muda.
   const [sent, setSent] = useState(null)
@@ -71,6 +71,9 @@ export function RentalNow({ caseData, view, me, both, task, skipState, busy, onU
     return result
   }
 
+  const offset = view?.offset && (
+    <OffsetAuthorization caseData={caseData} offset={view.offset} me={me} busy={busy} onChange={onAuthorizeOffset} />
+  )
   const missing = essentialsMissing(caseData, view)
   const joined = (caseData.participants || []).some((p) => p.role === other)
   const nudge = [
@@ -119,17 +122,14 @@ export function RentalNow({ caseData, view, me, both, task, skipState, busy, onU
 
       {task.key === 'concluir' && (
         <div className="now-actions">
+          {offset}
           <button type="button" className="button primary" disabled={busy} onClick={() => setReady(true)}>Já enviei tudo</button>
           {missing.length > 0 && skipped.length > 0 && (
             <button type="button" className="link-button" onClick={reset}>Enviar o que pulei</button>
           )}
           {missing.length > 0 && (
-            <small>Ainda não enviado: {missing.map((item) => item.label.toLowerCase()).join(', ')}. Dá para seguir sem, mas a conta pode ficar em aberto.</small>
+            <small>Ainda não enviado: {missing.map((item) => item.label.toLowerCase()).join(', ')}. Dá para seguir sem, mas a conta pode ficar em aberto, e depois da trava não dá para incluir.{missing.some((item) => item.key === 'extrato_caucao') ? ' Sem o extrato, o rendimento da caução não entra e o valor não fecha.' : ''}</small>
           )}
-          <small>
-            Para fechar um valor único, a conta precisa de um trecho em que vocês combinam compensar ou
-            abater os débitos da caução. Confira se essa cláusula do contrato foi enviada.
-          </small>
         </div>
       )}
 
@@ -146,6 +146,7 @@ export function RentalNow({ caseData, view, me, both, task, skipState, busy, onU
 
       {task.key === 'esperar' && (
         <div className="now-actions">
+          {task.phase === 0 && offset}
           {!joined && <button type="button" className="button secondary" onClick={() => scrollToId('convite')}>Ver ou reenviar o convite</button>}
           {joined && task.reasons?.length > 0 && (
             <a className="button whatsapp" href={whatsapp(nudge)} target="_blank" rel="noopener noreferrer">
@@ -170,6 +171,28 @@ export function RentalNow({ caseData, view, me, both, task, skipState, busy, onU
 
       {task.key === 'acordo' && <Settle caseData={caseData} me={me} />}
     </section>
+  )
+}
+
+// Quando o contrato não diz que os débitos saem da caução, a conta só fecha num
+// valor único se os dois autorizarem. É opcional e não aceita valor nenhum.
+function OffsetAuthorization({ caseData, offset, me, busy, onChange }) {
+  const other = me === 'claimant' ? 'respondent' : 'claimant'
+  const mine = offset.authorized[me]
+  const theirs = offset.authorized[other]
+  const status = mine && theirs ? 'Os dois autorizaram.'
+    : mine ? `Falta ${caseData[other]} autorizar também.`
+      : theirs ? `${caseData[other]} já autorizou. Falta você decidir.` : ''
+  return (
+    <div className="offset-choice">
+      <strong>Pode descontar os débitos da caução?</strong>
+      <p>Se o contrato já permite, não precisa marcar. Se não permite ou você não tem certeza, a conta só fecha num valor único com a autorização dos dois.</p>
+      <label className="check-line">
+        <input type="checkbox" checked={mine} disabled={busy} onChange={(event) => onChange(event.target.checked)} />
+        <span>{offset.statement}</span>
+      </label>
+      {status && <small role="status">{status}</small>}
+    </div>
   )
 }
 

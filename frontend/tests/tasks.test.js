@@ -30,6 +30,13 @@ test('pular um documento passa ao seguinte sem marcar nada no caso', () => {
   assert.equal(task.item.key, 'chaves')
 })
 
+test('o extrato da caução é pedido antes de encerrar o envio', () => {
+  const view = { checklist: [...all.checklist, { key: 'extrato_caucao', label: 'Extrato', status: 'faltante' }] }
+  const task = currentTask({ ...base, ...invited, documents: [doc] }, view, 'claimant', [])
+  assert.equal(task.item.key, 'extrato_caucao')
+  assert.equal(key({ ...invited, documents: [doc] }, view, 'claimant', ['extrato_caucao']), 'concluir')
+})
+
 test('sem nenhum documento não se oferece encerrar o envio', () => {
   const skipped = ['contrato', 'chaves', 'vistoria_entrada', 'vistoria_saida', 'caucao']
   assert.equal(key(invited, undefined, 'claimant', skipped), 'enviar')

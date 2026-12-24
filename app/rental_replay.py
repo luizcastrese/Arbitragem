@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from app.core.canonical import canonical_hash
-from app.domain.rental_ledger import Scenario, calculate, evidence, require, same_version
+from app.domain.rental_ledger import Scenario, authorization, calculate, evidence, require, same_version
 
 
 def replay(case):
@@ -15,7 +15,7 @@ def replay(case):
     pool = evidence(manifest, case["chunks"])
     memory = manifest["rental_memory"]
     same_version(memory)
-    rebuilt = [calculate(Scenario.model_validate(s), pool)
+    rebuilt = [calculate(Scenario.model_validate(s), pool, authorization(manifest))
                for s in memory["parameters"]["scenarios"]]
     require(canonical_hash(rebuilt) == canonical_hash(memory["scenarios"]), "Memória divergente")
     return rebuilt

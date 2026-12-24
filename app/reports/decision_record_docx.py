@@ -172,7 +172,7 @@ CHECKLIST_LABELS = {"apresentado": "apresentado", "faltante": "faltante", "conte
                     "aguardando_resposta": "aguardando resposta"}
 
 
-def _rental(document, memory):
+def _rental(document, memory, record):
     if not memory:
         return
     document.add_heading("Liquidação locatícia voluntária", level=2)
@@ -195,6 +195,12 @@ def _rental(document, memory):
                 document.add_paragraph(
                     f"Documento {source.get('document_id')} ({source.get('name') or 'sem nome'}) · trecho "
                     f"{source.get('id')} · SHA-256 {source.get('document_sha256')}: “{source.get('quote')}”")
+        if (scenario.get("agreement") or {}).get("kind") == "authorization":
+            for party, given in scenario["agreement"]["parties"].items():
+                name = (record.get("parties") or {}).get(party) or {}
+                name = name.get("name") if isinstance(name, dict) else name
+                document.add_paragraph(f"Desconto na caução autorizado por {name or party} em "
+                                       f"{given['authorized_at']}: “{given['statement']}”")
         for issue in scenario["pending"]:
             document.add_paragraph(f"Pendente: {issue}")
         document.add_paragraph(f"Hash do cenário: {scenario['sha256']}")
@@ -262,7 +268,7 @@ def _agreement(document: Document, record: Dict[str, Any]) -> None:
             f"Saldo da memória {format_money(revision.get('base_net'), 'BRL')}; saldo revisado "
             f"{format_money(revision.get('revised_net'), 'BRL')}. A memória travada não foi recalculada."
         )
-    _rental(document, agreement.get("rental_memory"))
+    _rental(document, agreement.get("rental_memory"), record)
     if agreement.get("calculation"):
         _calculation_memory(document, agreement["calculation"])
     accepted = agreement.get("accepted_at") or {}
@@ -336,7 +342,7 @@ def _operative(document: Document, record: Dict[str, Any]) -> None:
         for item in remedy.get("inputs") or []:
             rows.append((str(item.get("name")), format_money(item.get("value_minor_units"), item.get("currency"))))
     _add_key_value_table(document, rows)
-    _rental(document, decision.get("rental_memory"))
+    _rental(document, decision.get("rental_memory"), record)
     if decision.get("calculation"):
         _calculation_memory(document, decision["calculation"])
 

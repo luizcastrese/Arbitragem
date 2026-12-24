@@ -490,12 +490,13 @@ export default function RentalMemory({ caseData, roles = {}, view, onSubmit, bus
     </div> : <DocumentsIndex scenario={scenario} onSelectLine={selectLine} focus={focusDoc} />}
 
     <Totals scenario={scenario} consolidated={consolidated} />
-    {scenario.agreement && <div><span className="trace-kind">Cláusula que permite descontar</span><Quote source={scenario.agreement} onOpen={openDocument} /></div>}
+    {scenario.agreement?.kind === 'authorization' && <p><span className="trace-kind">Desconto na caução</span> Os dois autorizaram neste acerto descontar da caução os débitos comprovados.</p>}
+    {scenario.agreement && scenario.agreement.kind !== 'authorization' && <div><span className="trace-kind">Cláusula que permite descontar</span><Quote source={scenario.agreement} onOpen={openDocument} /></div>}
 
     {!!scenario.pending.length && <div className="pending-list tone-missing">
       <h4>O que falta para fechar o saldo</h4>
       <ul>{scenario.pending.map(p => <li key={p}>{p}</li>)}</ul>
-      {scenario.pending.some(p => /compensa/i.test(p)) && <p>Há valores para os dois lados, mas nenhum documento diz que um pode ser descontado do outro. Sem isso, a Valinor mostra cada valor e não propõe um saldo único.</p>}
+      {scenario.pending.some(p => /compensa/i.test(p)) && <p>Há valores para os dois lados, mas nenhum documento diz que um pode ser descontado do outro, e os dois não autorizaram o desconto antes de a conta começar. Sem isso, a Valinor mostra cada valor e não propõe um saldo único.</p>}
     </div>}
 
     <details className="trace-legend">

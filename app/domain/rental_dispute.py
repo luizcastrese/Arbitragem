@@ -22,6 +22,7 @@ from __future__ import annotations
 from typing import Any, Dict, Iterable, List, Optional
 
 from app.core.canonical import canonical_hash
+from app.core.hashing import sha256_text
 from app.domain.frameworks import RENTAL_EXIT
 
 PARTIES = ("claimant", "respondent")
@@ -98,6 +99,22 @@ POSITIONS = {
     "esclarecimento_pendente": "Esclarecimento pendente",
     "aguardando_manifestacao": "Aguardando manifestação",
 }
+
+
+# Texto que cada parte autoriza quando o contrato não traz a cláusula.
+OFFSET_STATEMENT = (
+    "Autorizo que, neste acerto, os débitos comprovados do inquilino sejam descontados da caução "
+    "e dos rendimentos dela, para chegar a um valor único, mesmo que o contrato não preveja isso. "
+    "Não estou reconhecendo nenhum débito nem aceitando nenhum valor: a proposta vem depois e só "
+    "vale se os dois aceitarem. A autorização só produz efeito se a outra parte também autorizar, "
+    "e posso retirá-la até os documentos serem travados."
+)
+
+
+def offset_view(case_data: Dict[str, Any]) -> Dict[str, Any]:
+    given = (case_data.get("pathway") or {}).get("offset_authorization") or {}
+    return {"statement": OFFSET_STATEMENT, "statement_sha256": sha256_text(OFFSET_STATEMENT),
+            "authorized": {party: bool(given.get(party)) for party in PARTIES}}
 
 
 def is_rental(case_data: Dict[str, Any]) -> bool:
@@ -301,6 +318,7 @@ def dispute_view(case_data: Dict[str, Any], statements: List[Dict[str, Any]]) ->
         "scenarios": [scenario_view(index, scenario, lines)
                       for index, scenario in enumerate((memory or {}).get("scenarios") or [])],
         "checklist": checklist_view(history, case_data.get("documents") or []),
+        "offset": offset_view(case_data),
         "statements": history,
         "scopes": SCOPES,
         "stances": {**LINE_STANCES, **CHECKLIST_STANCES},

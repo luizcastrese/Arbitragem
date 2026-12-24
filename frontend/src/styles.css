@@ -1587,5 +1587,9 @@ a.button { text-decoration: none; }
 .relation-choice { border: 0; margin: 0; padding: 0; }
 .relation-choice legend { margin-bottom: 6px; font-weight: 700; }
 .relation-choice label { min-height: 44px; align-items: center !important; flex-wrap: wrap; }
+.offset-choice { flex: 1 1 100%; display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; }
+.offset-choice p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.offset-choice .check-line { align-items: flex-start; font-weight: 500; line-height: 1.5; }
+.offset-choice .check-line input { flex: none; margin-top: 2px; }
 .relation-line { margin: 12px 0; font-size: 14px; line-height: 1.55; }
 .relation-line .link-button { display: block; margin-top: 4px; }
